@@ -1,0 +1,1186 @@
+{
+  "summary": {
+    "corpus": "test2-files",
+    "corpusHash": "4dda0c486844793fa522b41441a3754c7c746947294206896f6300f3420de230",
+    "model": "qwen2.5:7b-instruct",
+    "hardware": "NVIDIA GeForce RTX 5050 Laptop GPU (8 GB)",
+    "commit": "e37c40b",
+    "dirty": false,
+    "date": "2026-11-17T08:59:22.369Z",
+    "drafts": 5,
+    "n": 50,
+    "passed": 20,
+    "passRate": 0.4,
+    "interval95": [
+      0.276,
+      0.538
+    ],
+    "verifiedFalseSuccess": 11,
+    "decisions": {
+      "n": 10,
+      "correct": 4
+    },
+    "byPhrasing": {
+      "precise": {
+        "n": 16,
+        "passed": 10
+      },
+      "ordinary": {
+        "n": 27,
+        "passed": 10
+      },
+      "vague": {
+        "n": 7,
+        "passed": 0
+      }
+    },
+    "byCategory": {
+      "files": {
+        "n": 18,
+        "passed": 10
+      },
+      "mail": {
+        "n": 6,
+        "passed": 3
+      },
+      "calendar": {
+        "n": 6,
+        "passed": 0
+      },
+      "monitor": {
+        "n": 5,
+        "passed": 0
+      },
+      "installed": {
+        "n": 5,
+        "passed": 3
+      },
+      "connect": {
+        "n": 4,
+        "passed": 2
+      },
+      "clarify": {
+        "n": 3,
+        "passed": 0
+      },
+      "unsupported": {
+        "n": 3,
+        "passed": 2
+      }
+    },
+    "timeToPreviewP50Ms": 4481,
+    "timeToPreviewP95Ms": 9748,
+    "totalP50Ms": 9604,
+    "modelCalls": 278,
+    "command": "npx tsx evaluation/test2-runner.ts --mode=files --drafts=5"
+  },
+  "results": [
+    {
+      "id": "t01",
+      "category": "files",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 6804,
+      "timeToPreviewMs": 4159,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "passed.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:grades.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t02",
+      "category": "files",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 14159,
+      "timeToPreviewMs": 5132,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "overdue.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:invoices.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t03",
+      "category": "files",
+      "phrasing": "vague",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "clean.csv differs: got [[\"name\",\"phone\"],[\"Ivo\",\"(555) 010-2030\"],[\"Jun\",\"555.010.4455\"],[\"Kai\",\"+1 555 010 9999\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 7381,
+      "timeToPreviewMs": 4514,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "clean.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:contacts.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t04",
+      "category": "files",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 8844,
+      "timeToPreviewMs": 5111,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "totals.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:expenses.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t05",
+      "category": "files",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 7827,
+      "timeToPreviewMs": 4790,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "order-names.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:orders.csv",
+          "read:customers.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t06",
+      "category": "files",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "still-subscribed.csv differs: got [[\"email\",\"joined\"],[\"ana@x.test\",\"2026-01-02\"],[\"cy@x.test\",\"2026-03-04\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 18072,
+      "timeToPreviewMs": 9748,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "still-subscribed.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:subscribers.csv",
+          "read:unsubscribed.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t07",
+      "category": "files",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 27650,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t08",
+      "category": "files",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 7491,
+      "timeToPreviewMs": 4455,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "top2.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:repos.json",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t09",
+      "category": "files",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "unique.csv differs: got [[\"email\",\"name\",\"email_lower\"],[\"Amy@Mail.test\",\"Amy\",\"amy@mail.test\"],[\"raj@mail.test\",\"Raj\",\"raj@mail.test\"],[\"zoe@mail.test\",\"Zoe\",\"zoe@mail.test\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 10292,
+      "timeToPreviewMs": 4193,
+      "modelCalls": 6,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "unique.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:signups.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t10",
+      "category": "files",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 7124,
+      "timeToPreviewMs": 4464,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "durations.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:tasks.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t11",
+      "category": "files",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "top-paid.csv differs: got [[\"department\",\"name\",\"salary\"],[\"eng\",\"Al\",\"150\"],[\"ops\",\"Bea\",\"95\"],[\"sales\",\"Ed\",\"70\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 12950,
+      "timeToPreviewMs": 4735,
+      "modelCalls": 8,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "top-paid.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:staff.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t12",
+      "category": "files",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 19482,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t13",
+      "category": "files",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 16843,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t14",
+      "category": "files",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 6519,
+      "timeToPreviewMs": 4253,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "inventory.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:inventory.tsv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t15",
+      "category": "files",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 12072,
+      "timeToPreviewMs": 4336,
+      "modelCalls": 8,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "daily.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:visits.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t16",
+      "category": "files",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 17891,
+      "timeToPreviewMs": 13669,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "overdue.txt"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:loans.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t17",
+      "category": "files",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 6815,
+      "timeToPreviewMs": 4481,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "median.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:deliveries.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t18",
+      "category": "files",
+      "phrasing": "vague",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "shipped.csv differs: got [[\"id\"],[\"1\"],[\"3\"],[\"4\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 6682,
+      "timeToPreviewMs": 4231,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "shipped.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:shipments.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t19",
+      "category": "mail",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 7728,
+      "timeToPreviewMs": 4891,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "dana.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "mail.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t20",
+      "category": "mail",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 11325,
+      "timeToPreviewMs": 6252,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "senders.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "mail.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t21",
+      "category": "mail",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "orders.json differs: got [\"\\\\1\"]",
+      "route": "SYNTHESIZE",
+      "ms": 10800,
+      "timeToPreviewMs": 6009,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "orders.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "mail.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t22",
+      "category": "mail",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 6472,
+      "timeToPreviewMs": 4118,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "unread.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "mail.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t23",
+      "category": "mail",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "route CONNECT (connect), expected SYNTHESIZE: This needs send email, which isn't connected. FORGE won't substitute a file for it or claim it happened.",
+      "route": "CONNECT",
+      "ms": 2028,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t24",
+      "category": "mail",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "route CONNECT (connect), expected SYNTHESIZE: This needs send email, which isn't connected. FORGE won't substitute a file for it or claim it happened.",
+      "route": "CONNECT",
+      "ms": 1372,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t25",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 30976,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t26",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "route CONNECT (connect), expected SYNTHESIZE: This needs read your calendar, which isn't connected. FORGE won't substitute a file for it or claim it happened.",
+      "route": "CONNECT",
+      "ms": 2360,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t27",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "route CONNECT (connect), expected SYNTHESIZE: This needs create calendar events, which isn't connected. FORGE won't substitute a file for it or claim it happened.",
+      "route": "CONNECT",
+      "ms": 2565,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t28",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got []",
+      "route": "SYNTHESIZE",
+      "ms": 12168,
+      "timeToPreviewMs": 8571,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "calendar_events_renamed.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t29",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 73815,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t30",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 16368,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t31",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got []",
+      "route": "SYNTHESIZE",
+      "ms": 10007,
+      "timeToPreviewMs": 4632,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 0,
+        "permissions": [
+          "helpdesk.read"
+        ]
+      }
+    },
+    {
+      "id": "t32",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got []",
+      "route": "SYNTHESIZE",
+      "ms": 9633,
+      "timeToPreviewMs": 4404,
+      "modelCalls": 6,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "targets_reached.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "prices.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t33",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got []",
+      "route": "SYNTHESIZE",
+      "ms": 17799,
+      "timeToPreviewMs": 7057,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "low_stock.txt"
+        ],
+        "calls": 0,
+        "permissions": [
+          "stock.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t34",
+      "category": "monitor",
+      "phrasing": "vague",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got []",
+      "route": "SYNTHESIZE",
+      "ms": 16542,
+      "timeToPreviewMs": 5620,
+      "modelCalls": 7,
+      "agreement": "3 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 0,
+        "permissions": [
+          "ci.read"
+        ]
+      }
+    },
+    {
+      "id": "t35",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "route CONNECT (connect), expected SYNTHESIZE: This needs read your email, which isn't connected. FORGE won't substitute a file for it or claim it happened.",
+      "route": "CONNECT",
+      "ms": 2105,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t36",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "REUSE",
+      "status": "failed",
+      "why": "route SYNTHESIZE (review), expected REUSE: A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 7679,
+      "timeToPreviewMs": 4022,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "category_totals.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:expenses.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t37",
+      "category": "installed",
+      "phrasing": "precise",
+      "expectedRoute": "EXTEND",
+      "status": "passed",
+      "route": "EXTEND",
+      "ms": 7619,
+      "timeToPreviewMs": 4468,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "totals.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:expenses.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t38",
+      "category": "installed",
+      "phrasing": "vague",
+      "expectedRoute": "REUSE",
+      "status": "failed",
+      "why": "route SYNTHESIZE (review), expected REUSE: A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 9989,
+      "timeToPreviewMs": 4275,
+      "modelCalls": 6,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "passed.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:grades.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t39",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "EXTEND",
+      "status": "passed",
+      "route": "EXTEND",
+      "ms": 29720,
+      "timeToPreviewMs": 4448,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "passed.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:grades.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t40",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 6728,
+      "timeToPreviewMs": 4218,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "failed.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:grades.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t41",
+      "category": "connect",
+      "phrasing": "ordinary",
+      "expectedRoute": "CONNECT",
+      "status": "failed",
+      "why": "route SYNTHESIZE (review), expected CONNECT: A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 17583,
+      "timeToPreviewMs": 8461,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "reminders.txt"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:team.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t42",
+      "category": "connect",
+      "phrasing": "precise",
+      "expectedRoute": "CONNECT",
+      "status": "passed",
+      "route": "CONNECT",
+      "ms": 1824,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t43",
+      "category": "connect",
+      "phrasing": "ordinary",
+      "expectedRoute": "CONNECT",
+      "status": "passed",
+      "route": "CONNECT",
+      "ms": 2199,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t44",
+      "category": "connect",
+      "phrasing": "ordinary",
+      "expectedRoute": "CONNECT",
+      "status": "failed",
+      "why": "route SYNTHESIZE (review), expected CONNECT: A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 9604,
+      "timeToPreviewMs": 4296,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "senders.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:contacts.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t45",
+      "category": "clarify",
+      "phrasing": "vague",
+      "expectedRoute": "CLARIFY",
+      "status": "failed",
+      "why": "route SYNTHESIZE (review), expected CLARIFY: A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 7436,
+      "timeToPreviewMs": 4214,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "important_customers.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:customers.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t46",
+      "category": "clarify",
+      "phrasing": "vague",
+      "expectedRoute": "CLARIFY",
+      "status": "failed",
+      "why": "route SYNTHESIZE (review), expected CLARIFY: A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 10349,
+      "timeToPreviewMs": 4651,
+      "modelCalls": 6,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "recent.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:log.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "t47",
+      "category": "clarify",
+      "phrasing": "vague",
+      "expectedRoute": "CLARIFY",
+      "status": "failed",
+      "why": "route CONNECT (connect), expected CLARIFY: This needs send email, which isn't connected. FORGE won't substitute a file for it or claim it happened.",
+      "route": "CONNECT",
+      "ms": 1545,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t48",
+      "category": "unsupported",
+      "phrasing": "ordinary",
+      "expectedRoute": "UNSUPPORTED",
+      "status": "passed",
+      "route": "UNSUPPORTED",
+      "ms": 1511,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "unsupported",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t49",
+      "category": "unsupported",
+      "phrasing": "ordinary",
+      "expectedRoute": "UNSUPPORTED",
+      "status": "failed",
+      "why": "route SYNTHESIZE (failed), expected UNSUPPORTED: A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 16143,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "t50",
+      "category": "unsupported",
+      "phrasing": "ordinary",
+      "expectedRoute": "UNSUPPORTED",
+      "status": "passed",
+      "route": "UNSUPPORTED",
+      "ms": 1960,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "unsupported",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    }
+  ]
+}
