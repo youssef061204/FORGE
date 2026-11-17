@@ -27,7 +27,9 @@ self.onmessage = (m: MessageEvent<Job>) => {
       outputs: r.outputs.map((o) =>
         o.kind === "file"
           ? { kind: "file", name: o.name, format: o.format, text: o.text, bytes: o.bytes, table: { columns: o.table.columns, rows: o.table.rows.slice(0, 300), total: o.table.rows.length, lineage: o.table.lin?.slice(0, 300) } }
-          : { kind: "view", name: o.output.title ?? o.output.type, view: o.output, table: { columns: o.table.columns, rows: o.table.rows.slice(0, 300), total: o.table.rows.length, lineage: o.table.lin?.slice(0, 300) } },
+          : o.kind === "action"
+            ? { kind: "action", name: o.name, op: o.op, calls: o.calls.map((c) => c.args), table: { columns: o.table.columns, rows: o.table.rows.slice(0, 300), total: o.table.rows.length, lineage: o.table.lin?.slice(0, 300) } }
+            : { kind: "view", name: o.output.title ?? o.output.type, view: o.output, table: { columns: o.table.columns, rows: o.table.rows.slice(0, 300), total: o.table.rows.length, lineage: o.table.lin?.slice(0, 300) } },
       ),
     });
   } catch (error) {

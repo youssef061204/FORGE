@@ -193,7 +193,7 @@ function OutputView({
 }) {
   const p = view.preview!;
   const spec = p.recipe.outputs.find((o) =>
-    o.kind === "file" ? o.name === file.name : `view:${o.type}` === file.name,
+    o.kind === "file" ? o.name === file.name : o.kind === "action" ? `action:${o.op}` === file.name : `view:${o.type}` === file.name,
   );
   const [rows, setRows] = useState<Row[]>(file.table.rows);
   const [editing, setEditing] = useState<{ r: number; c: string } | null>(null);

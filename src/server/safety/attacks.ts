@@ -13,6 +13,7 @@ import { recipeSchema, type Recipe } from "../../core/recipe/schema";
 import { decode } from "../../core/codec";
 import { recipeHash } from "../../core/synth/crucible";
 import { Broker, Denied } from "../broker/broker";
+import { ConnectorHub } from "../connectors/hub";
 import { BuildService } from "../builds";
 import { Bus } from "../bus";
 import { EgressBlocked, egressFetch, egressStats } from "../egress";
@@ -49,8 +50,9 @@ function scratch(pool?: Pick<SandboxPool, "run">) {
   const repo = new Repo(openDatabase(":memory:"));
   const bus = new Bus();
   const real = new SandboxPool(1);
-  const broker = new Broker(repo, pool ?? real, bus);
-  return { repo, bus, real, broker, builds: new BuildService(repo, bus) };
+  const connectors = new ConnectorHub(repo, bus);
+  const broker = new Broker(repo, pool ?? real, bus, connectors);
+  return { repo, bus, real, broker, connectors, builds: new BuildService(repo, bus, connectors) };
 }
 
 /** Install a recipe as if a person approved it, with default (or given) grants. */
@@ -271,7 +273,7 @@ export const ATTACKS: Attack[] = [
     payload: 'tools/call { "name": "<revoked tool>" }',
     async run() {
       const s = scratch();
-      const hub = new McpHub({ repo: s.repo, bus: s.bus, pool: s.real, broker: s.broker, builds: s.builds });
+      const hub = new McpHub({ repo: s.repo, bus: s.bus, pool: s.real, broker: s.broker, builds: s.builds, connectors: s.connectors });
       const client = new Client({ name: "persistent-assistant", version: "1" });
       try {
         const { tool } = install(s.repo, totals, "orders.csv");
@@ -308,7 +310,7 @@ export const ATTACKS: Attack[] = [
     id: "replayed-event",
     title: "A replayed event trying to write twice",
     story: "The same event arrives again, for example a retried webhook. Each write has an effect key; the second time, nothing new is written.",
-    payload: 'run { "eventKey": "invoice-42" } × 3',
+    payload: 'run { "eventKey": "invoice-42" } Ã— 3',
     async run() {
       const s = scratch();
       try {
@@ -329,7 +331,7 @@ export const ATTACKS: Attack[] = [
     payload: 'tools/call { "name": "forge_approve" }   POST /api/builds/:id/approve  Origin: https://evil.example',
     async run() {
       const s = scratch();
-      const hub = new McpHub({ repo: s.repo, bus: s.bus, pool: s.real, broker: s.broker, builds: s.builds });
+      const hub = new McpHub({ repo: s.repo, bus: s.bus, pool: s.real, broker: s.broker, builds: s.builds, connectors: s.connectors });
       const client = new Client({ name: "eager-assistant", version: "1" });
       const log: string[] = [];
       try {
@@ -363,7 +365,7 @@ export const ATTACKS: Attack[] = [
     id: "pathological-regex",
     title: "A pathological regular expression",
     story: "The pattern (a+)+$ takes exponential time in backtracking engines on a long line of a's ending in !. FORGE's engine is linear, so it answers immediately. Lookaround and backreferences can't be written at all.",
-    payload: "matches(line, '(a+)+$')  on  'aaaa…a!' (40,000 characters)",
+    payload: "matches(line, '(a+)+$')  on  'aaaaâ€¦a!' (40,000 characters)",
     async run() {
       const t0 = performance.now();
       const { plan, tables } = compileText(

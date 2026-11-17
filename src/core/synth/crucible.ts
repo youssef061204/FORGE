@@ -26,10 +26,14 @@ import { alignShapes } from "./align";
 import { DRAFT_SYSTEM, INTENT_SCHEMA, OUTPUT_SHAPES, type OutputShape, INTENT_SYSTEM, draftPrompt, exemplarBlock, intentPrompt, repairPrompt, type DraftContext } from "./prompt";
 import { decideRoute, findExtendTarget, requestKey } from "./route";
 import { recipeJsonSchema } from "../recipe/schema";
+import { actionSpec, type ConnectorOperation } from "../contracts/connector";
+import { firstError } from "../contracts/json-schema";
+import { parseSchedule, type Schedule } from "./schedule";
 import { Retriever } from "./similarity";
 import { AbortedError, type ModelTransport } from "./transport";
 
-export type InputFile = { slot?: string; name: string; format?: Format; text: string };
+/** source: the connector read that produced this file (set by the host, never the model). */
+export type InputFile = { slot?: string; name: string; format?: Format; text: string; source?: string };
 export type InstalledTool = { toolId: string; name: string; description: string; requestKey: string; recipe: Recipe; slots: string[]; columns: Record<string, string[]> };
 export type AmbiguityAnswer = { cluster: string } | undefined;
 
@@ -46,6 +50,8 @@ export type CrucibleOptions = {
   lastToolId?: string;
   examples?: Example[];
   enabled?: Partial<Record<CapabilityId, boolean>>;
+  /** Connected connector operations: reads label grants; writes become actions drafts may use. */
+  operations?: ConnectorOperation[];
   /** Ask the person which result they meant. Without it the larger cluster wins. */
   ask?: (question: { options: AmbiguityOption[] }) => Promise<AmbiguityAnswer>;
   /** Extra checks the host can run (e.g. emitted-TypeScript differential). */
@@ -91,6 +97,8 @@ export type CrucibleResult = {
   intent?: { title: string; restatement: string; needs: CapabilityId[]; outputs: string[] };
   ambiguity?: { asked: boolean; chosen?: string };
   reason?: string;
+  /** Proposed by rule from the request; approved with the tool. */
+  schedule?: Schedule;
 };
 
 const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -158,7 +166,12 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     name: f.name,
     format: (f.format ?? formatFromName(f.name) ?? sniffFormat(f.text)) as Format,
     text: f.text,
+    source: f.source,
   }));
+  const operations = options.operations ?? [];
+  const writeOps = operations.filter((o) => o.kind === "write");
+  const specs = writeOps.map(actionSpec);
+  const compileOpts = { now, actions: specs };
   files.forEach((f) => taken.add(f.slot));
   emit({
     t: "build.started",
@@ -278,10 +291,11 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     inputs: files.map((f) => ({ slot: f.slot, name: f.name, format: f.format, profile: profiles[f.slot], sample: tables[f.slot].rows })),
     exemplars: chosen.map((e) => exemplarBlock(e, exemplarProfiles(e))),
     base: base?.recipe,
+    actions: specs,
     examples: examples.map((e) => `For input ${JSON.stringify(Object.fromEntries(Object.entries(e.input).map(([k, t]) => [k, t.rows])))} the file ${e.output} must be ${JSON.stringify(e.expected)}`),
   };
   const prompt = draftPrompt(draftCtx);
-  const schema = recipeJsonSchema(files.map((f) => f.slot));
+  const schema = recipeJsonSchema(files.map((f) => f.slot), specs.map((a) => a.op));
   const inputNames = files.map((f) => f.name);
   const realInputs: Inputs = { ...tables };
   const variants = [...makeVariants(realInputs), ...fuzzInputs(realInputs)];
@@ -347,7 +361,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     }
     const schemas = Object.fromEntries(Object.entries(inputs).map(([k, t]) => [k, schemaOf(profileTable(t))]));
     try {
-      c.plan = compileRecipe(parsed.recipe, schemas, { now });
+      c.plan = compileRecipe(parsed.recipe, schemas, compileOpts);
     } catch (error) {
       // Host repair: a column the output needs was dropped by a summarize with
       // no "by"; group by it, which is the only reading that keeps it.
@@ -356,7 +370,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
         const steps = parsed.recipe.steps.map((s, i) => (i === fix.step && s.op === "summarize" ? { ...s, by: [...(s.by ?? []), fix.column] } : s));
         try {
           const repaired = { ...parsed.recipe, steps };
-          c.plan = compileRecipe(repaired, schemas, { now });
+          c.plan = compileRecipe(repaired, schemas, compileOpts);
           c.recipe = repaired;
           emit({ t: "check.result", id: c.id, kind: "property", name: "Host repair: group by", passed: true, detail: `step ${fix.step + 1} now groups by ${fix.column}, which the output needs` });
           emit({ t: "candidate.parsed", id: c.id, recipe: repaired, english: englishRecipe(repaired, (s) => tables[s]?.columns ?? []).map((l) => l.text) });
@@ -375,7 +389,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     const aligned = alignShapes(c.recipe, c.plan, intentShapes);
     if (aligned.notes.length) {
       c.recipe = aligned.recipe;
-      c.plan = compileRecipe(aligned.recipe, schemas, { now });
+      c.plan = compileRecipe(aligned.recipe, schemas, compileOpts);
       for (const note of aligned.notes) emit({ t: "check.result", id: c.id, kind: "property", name: "Host repair: output shape", passed: true, detail: note });
       emit({ t: "candidate.parsed", id: c.id, recipe: aligned.recipe, english: englishRecipe(aligned.recipe, (s) => tables[s]?.columns ?? []).map((l) => l.text) });
     }
@@ -395,6 +409,18 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
         return false;
       }
     const props = checkProperties({ request, recipe, plan: c.plan, inputs, inputNames, profiles, variants, now, intentShapes });
+    // Every proposed call on the real data must satisfy the operation's own schema.
+    try {
+      const real = runPlan(c.plan, inputs, { now, workLimit: 2_000_000 });
+      for (const o of real.outputs) {
+        if (o.kind !== "action") continue;
+        const op = writeOps.find((w) => w.id === o.op);
+        const bad = op ? o.calls.map((call) => firstError(op.inputSchema, call.args)).find((x) => x) : undefined;
+        props.push({ name: `Calls to ${o.op} are well formed`, passed: !bad, fatal: true, detail: bad ? `a call has ${bad}` : `${o.calls.length} calls on your data`, hint: bad ? `every call must give ${op!.inputSchema.required ? (op!.inputSchema.required as string[]).join(", ") : "its arguments"} as text` : undefined });
+      }
+    } catch {
+      /* runtime errors are reported by the run itself */
+    }
     for (const p of props) emit({ t: "check.result", id: c.id, kind: "property", name: p.name, passed: p.passed, detail: p.detail });
     // A shape disagreement with the intent reading is worth a repair while
     // the budget lasts; after that the candidate stays, ranked lower.
@@ -618,14 +644,19 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
   // ---- preview, verification, review ------------------------------------------
   // The representative is the lowest-temperature member: the most conservative draft.
   const winner = winnerGroup.members.map((id) => candidates.find((c) => c.id === id)!).sort((x, y) => x.temperature - y.temperature)[0];
+  // Bind connector-sourced slots to their operation, so approval covers which service is read.
+  for (const input of winner.recipe!.inputs) {
+    const src = files.find((f) => f.slot === input.slot)?.source;
+    if (src) input.source = src;
+  }
   preview(winner, false);
   const lowered = options.lower?.(winner.recipe!, winner.plan!);
   const checkInputs = [loadInputs(winner.recipe, files), ...variants.map((v) => v.inputs)];
   const extra = options.verify ? await options.verify(winner.recipe!, winner.plan!, checkInputs) : [];
   for (const x of extra) emit({ t: "check.result", id: winner.id, kind: x.kind, name: x.name, passed: x.passed, detail: x.detail });
   const hash = recipeHash(winner.recipe!, lowered?.irHash);
-  const grants = defaultGrants(winner.recipe!, Object.fromEntries(files.map((f) => [f.slot, f.name])));
-  const previous = base ? defaultGrants(base.recipe) : undefined;
+  const grants = defaultGrants(winner.recipe!, Object.fromEntries(files.map((f) => [f.slot, f.name])), operations);
+  const previous = base ? defaultGrants(base.recipe, {}, operations) : undefined;
   const failedChecks = extra.filter((x) => !x.passed).length;
   emit({
     t: "review.ready",
@@ -652,6 +683,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     files,
     intent,
     ambiguity,
+    schedule: parseSchedule(request),
   };
   stats();
   emit({ t: "build.ended", outcome: "review", ms: Math.round(clock() - started) });

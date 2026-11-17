@@ -7,7 +7,9 @@ export type GlobalEvent =
   | { t: "build.ended"; buildId: string; outcome: string }
   | { t: "tools.changed"; reason: "installed" | "revoked" | "paused" | "resumed"; toolId: string }
   | { t: "run.finished"; toolId: string; runId: string; status: string; summary: string }
-  | { t: "mcp.wire"; session: string; direction: "in" | "out"; message: unknown; caption: string; at: string };
+  | { t: "mcp.wire"; session: string; direction: "in" | "out"; message: unknown; caption: string; at: string }
+  | { t: "notification"; id: string; title: string; text: string }
+  | { t: "connectors.changed"; connectorId: string };
 
 export class Bus {
   private emitter = new EventEmitter();

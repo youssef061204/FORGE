@@ -10,6 +10,7 @@ import { BuildService } from "../../src/server/builds";
 import { Bus } from "../../src/server/bus";
 import { SandboxPool } from "../../src/server/sandbox/pool";
 import { Scheduler } from "../../src/server/scheduler";
+import { ConnectorHub } from "../../src/server/connectors/hub";
 import { openDatabase } from "../../src/server/store/db";
 import { Repo } from "../../src/server/store/repo";
 
@@ -33,7 +34,7 @@ describe("watched folder", () => {
     const { tool } = repo.install({ name: "Weekly sales", description: "Totals per region", requestKey: "weekly", hash: recipeHash(recipe), recipe, english: [], passport: passportFor(grants), grants, examples: [], buildId: "t", fileIds: [] });
     const folder = mkdtempSync(join(tmpdir(), "forge-watch-"));
     repo.setSchedule(tool.id, { kind: "folder", folder });
-    const scheduler = new Scheduler({ repo, bus, pool, broker, builds: new BuildService(repo, bus) });
+    const scheduler = new Scheduler({ repo, bus, pool, broker, builds: new BuildService(repo, bus), connectors: new ConnectorHub(repo, bus) });
 
     writeFileSync(join(folder, "week-46.csv"), "region,amount\nNorth,10\nSouth,5\nNorth,2\n");
     await scheduler.tick();

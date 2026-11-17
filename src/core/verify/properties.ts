@@ -19,10 +19,11 @@ export type PropertyResult = { name: string; passed: boolean; fatal: boolean; de
 const FILE_NAME = /(?:^|[\s"'`(])([\w][\w.-]*\.(?:csv|tsv|json|jsonl|txt|text|md|log))\b/gi;
 const EXT_FORMAT: Record<string, string> = { csv: "csv", tsv: "tsv", json: "json", jsonl: "json", txt: "text", text: "text", md: "text", log: "text" };
 
-export type OutputShape = "table of rows" | "one object" | "object of key to value" | "list of values" | "lines of text" | "chart";
+export type OutputShape = "table of rows" | "one object" | "object of key to value" | "list of values" | "lines of text" | "chart" | "calls";
 
 export function outputShape(o: Recipe["outputs"][number]): OutputShape {
   if (o.kind === "view") return "chart";
+  if (o.kind === "action") return "calls";
   if (o.format === "csv" || o.format === "tsv") return "table of rows";
   if (o.format === "text") return "lines of text";
   const s = o.shape;

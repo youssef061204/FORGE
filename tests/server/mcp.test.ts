@@ -5,6 +5,7 @@ import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/typ
 import { createServer, type Server } from "node:http";
 import { replay } from "../../src/core/events/reducer";
 import { Broker } from "../../src/server/broker/broker";
+import { ConnectorHub } from "../../src/server/connectors/hub";
 import { BuildService } from "../../src/server/builds";
 import { Bus } from "../../src/server/bus";
 import { McpHub } from "../../src/server/mcp/hub";
@@ -25,7 +26,7 @@ beforeAll(async () => {
   const bus = new Bus();
   pool = new SandboxPool(1);
   builds = new BuildService(repo, bus);
-  const hub = new McpHub({ repo, bus, pool, broker: new Broker(repo, pool, bus), builds });
+  const hub = new McpHub({ repo, bus, pool, broker: new Broker(repo, pool, bus), builds, connectors: new ConnectorHub(repo, bus) });
   http = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);

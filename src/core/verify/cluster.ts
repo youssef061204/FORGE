@@ -16,7 +16,10 @@ export function behave(plan: Plan, inputs: Inputs, now?: string): { outcome: str
   try {
     const result = runPlan(plan, inputs, { now, workLimit: 2_000_000 });
     const outputs: Record<string, string> = {};
-    for (const o of result.outputs) if (o.kind === "file") outputs[o.name] = o.value !== undefined ? JSON.stringify(sortKeys(o.value)) : o.text;
+    for (const o of result.outputs) {
+      if (o.kind === "file") outputs[o.name] = o.value !== undefined ? JSON.stringify(sortKeys(o.value)) : o.text;
+      else if (o.kind === "action") outputs[o.name] = JSON.stringify(o.calls.map((c) => sortKeys(c.args)));
+    }
     return { outcome: digest(outputs), outputs };
   } catch (error) {
     const code = (error as { code?: string }).code ?? "ERROR";
