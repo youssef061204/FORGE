@@ -36,7 +36,7 @@ export function forge(): Forge {
 }
 
 export function isShowcase(): boolean {
-  return process.env.FORGE_MODE === "showcase";
+  return process.env.FORGE_MODE?.trim() === "showcase";
 }
 
 export function scheduler(): Scheduler | undefined {

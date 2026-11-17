@@ -18,7 +18,7 @@ await page.goto(`${base}/`, { waitUntil: "networkidle" });
 await settle(2500);
 await still("home");
 // A recorded live build: drafts, checks, agreement, proposed notifications.
-await page.goto(`${base}/forge/tape-inbox-1`, { waitUntil: "networkidle" });
+await page.goto(`${base}/forge/tape-inbox-2`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => /approve|passport|permission/i.test(document.body.innerText), null, { timeout: 90000 }).catch(() => undefined);
 await settle(6000);
 await still("build");

@@ -7,7 +7,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:48:11.155Z"
+    "recordedAt": "2026-11-17T18:28:56.756Z"
   },
   {
     "name": "catalog-2",
@@ -17,7 +17,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:48:19.644Z"
+    "recordedAt": "2026-11-17T18:29:11.824Z"
   },
   {
     "name": "catalog-3",
@@ -27,7 +27,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:48:33.854Z"
+    "recordedAt": "2026-11-17T18:29:35.636Z"
   },
   {
     "name": "contacts-1",
@@ -37,7 +37,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:45:31.108Z"
+    "recordedAt": "2026-11-17T18:25:37.628Z"
   },
   {
     "name": "contacts-2",
@@ -47,7 +47,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:45:42.540Z"
+    "recordedAt": "2026-11-17T18:25:54.791Z"
   },
   {
     "name": "contacts-3",
@@ -57,7 +57,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:45:53.243Z"
+    "recordedAt": "2026-11-17T18:26:07.159Z"
   },
   {
     "name": "expenses-1",
@@ -67,7 +67,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:44:45.167Z"
+    "recordedAt": "2026-11-17T18:23:55.666Z"
   },
   {
     "name": "expenses-2",
@@ -77,7 +77,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:45:01.984Z"
+    "recordedAt": "2026-11-17T18:24:14.286Z"
   },
   {
     "name": "expenses-3",
@@ -87,7 +87,37 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:45:23.192Z"
+    "recordedAt": "2026-11-17T18:25:26.705Z"
+  },
+  {
+    "name": "inbox-1",
+    "sample": "inbox",
+    "level": 1,
+    "request": "Notify me about every unread email with urgent in the subject, showing the subject.",
+    "provenance": "recorded",
+    "model": "qwen2.5:7b-instruct",
+    "outcome": "review",
+    "recordedAt": "2026-11-17T18:31:08.994Z"
+  },
+  {
+    "name": "inbox-2",
+    "sample": "inbox",
+    "level": 2,
+    "request": "Draft a reply to each unread email from a customer, subject 'Re: ' plus theirs, saying we will answer within a day.",
+    "provenance": "recorded",
+    "model": "qwen2.5:7b-instruct",
+    "outcome": "review",
+    "recordedAt": "2026-11-17T18:31:18.375Z"
+  },
+  {
+    "name": "inbox-3",
+    "sample": "inbox",
+    "level": 3,
+    "request": "How many emails did each sender send? Save senders.csv with from and count, most first.",
+    "provenance": "recorded",
+    "model": "qwen2.5:7b-instruct",
+    "outcome": "review",
+    "recordedAt": "2026-11-17T18:31:42.717Z"
   },
   {
     "name": "inventory-1",
@@ -97,7 +127,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:47:29.210Z"
+    "recordedAt": "2026-11-17T18:28:13.208Z"
   },
   {
     "name": "inventory-2",
@@ -107,7 +137,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:47:36.825Z"
+    "recordedAt": "2026-11-17T18:28:20.918Z"
   },
   {
     "name": "inventory-3",
@@ -117,7 +147,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:47:59.733Z"
+    "recordedAt": "2026-11-17T18:28:37.764Z"
   },
   {
     "name": "orders-1",
@@ -127,7 +157,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:50:50.026Z"
+    "recordedAt": "2026-11-17T18:22:16.424Z"
   },
   {
     "name": "orders-2",
@@ -136,8 +166,8 @@
     "request": "Show total sales per region as a bar chart, and save region-sales.csv.",
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
-    "outcome": "review",
-    "recordedAt": "2026-11-17T06:51:00.796Z"
+    "outcome": "failed",
+    "recordedAt": "2026-11-17T18:23:05.204Z"
   },
   {
     "name": "orders-3",
@@ -147,7 +177,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:51:48.442Z"
+    "recordedAt": "2026-11-17T18:23:31.611Z"
   },
   {
     "name": "serverlog-1",
@@ -157,7 +187,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:46:45.604Z"
+    "recordedAt": "2026-11-17T18:27:10.678Z"
   },
   {
     "name": "serverlog-2",
@@ -167,7 +197,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:46:58.080Z"
+    "recordedAt": "2026-11-17T18:27:26.627Z"
   },
   {
     "name": "serverlog-3",
@@ -177,7 +207,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:47:06.473Z"
+    "recordedAt": "2026-11-17T18:27:41.269Z"
   },
   {
     "name": "survey-1",
@@ -187,7 +217,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:48:56.537Z"
+    "recordedAt": "2026-11-17T18:29:50.481Z"
   },
   {
     "name": "survey-2",
@@ -197,7 +227,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:49:13.297Z"
+    "recordedAt": "2026-11-17T18:30:02.220Z"
   },
   {
     "name": "survey-3",
@@ -207,7 +237,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:49:23.699Z"
+    "recordedAt": "2026-11-17T18:30:13.722Z"
   },
   {
     "name": "tickets-1",
@@ -217,7 +247,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:46:00.114Z"
+    "recordedAt": "2026-11-17T18:26:19.639Z"
   },
   {
     "name": "tickets-2",
@@ -227,7 +257,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "failed",
-    "recordedAt": "2026-11-17T06:46:09.838Z"
+    "recordedAt": "2026-11-17T18:26:36.770Z"
   },
   {
     "name": "tickets-3",
@@ -237,6 +267,6 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T06:46:33.005Z"
+    "recordedAt": "2026-11-17T18:27:00.958Z"
   }
 ]

@@ -13,3 +13,6 @@ __pycache__/
 .forge/
 .forge-build/
 .next-showcase/
+
+.vercel
+.env*
