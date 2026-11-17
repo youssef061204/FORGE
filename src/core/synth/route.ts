@@ -60,6 +60,8 @@ export type RouteInput = {
   enabled?: Partial<Record<CapabilityId, boolean>>;
   reuse?: { toolId: string; name: string };
   extend?: { toolId: string; name: string };
+  /** A question the intent reading proposed; asked only when the wording backs it up. */
+  question?: string;
 };
 export type RouteDecision = { route: Route; reason: string; missing?: CapabilityId[]; question?: string; toolId?: string };
 
@@ -95,7 +97,22 @@ export function decideRoute(input: RouteInput): RouteDecision {
   if (input.files === 0)
     return { route: "CLARIFY", question: "Which file should the tool work on? Drop one in or pick a sample.", reason: "No input file is attached yet." };
   if (input.extend) return { route: "EXTEND", toolId: input.extend.toolId, reason: `Changing ${input.extend.name}. The new version will need its own approval.` };
+  const vague = undefinedJudgment(input.request);
+  if (vague)
+    return { route: "CLARIFY", question: input.question || `What should "${vague}" mean here? Name the column and the rule, for example "score above 8".`, reason: `"${vague}" could mean several things here, and the answer changes the result.` };
   return { route: "SYNTHESIZE", reason: "A new tool is needed. FORGE will draft several programs and test them against your data." };
+}
+
+/**
+ * An evaluative word the request leaves undefined ("the important ones",
+ * "clean up", "old rows"). A number or an explicit comparison defines it.
+ */
+const JUDGMENT = /\b(important|best|worst|good ones|bad ones|old|older|recent|relevant|interesting|significant|unusual|suspicious|clean (?:it |this |them |the \w+ )?up|tidy (?:it |this |them |the \w+ )?up|key ones|main ones|big ones|top ones)\b/i;
+const DEFINED = /\d|\b(more than|less than|at least|at most|under|over|above|below|before|after|since|between|equal|exactly|highest|lowest|largest|smallest|most|fewest|by (?:score|date|value|price|amount|count|total)|into|without|so that|so they)\b/i;
+export function undefinedJudgment(request: string): string | undefined {
+  const m = JUDGMENT.exec(request);
+  if (!m || DEFINED.test(request)) return undefined;
+  return m[1].toLowerCase();
 }
 
 /** Normalized request text for exact-reuse matching. */

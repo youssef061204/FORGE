@@ -86,7 +86,7 @@ export class Broker {
         }
         const text = readFileText(rows);
         if (new TextEncoder().encode(text).length > version.passport.limits.maxInputBytes) this.deny(toolId, version.version, `${slot.source} returned more than this tool may read.`, "size", slot.source);
-        files.push({ slot: slot.slot, name: `${slot.source}.json`, format: "json", text, source: `connector:${slot.source}` });
+        files.push({ slot: slot.slot, name: `${slot.source.replace(/\./g, "-")}.json`, format: "json", text, source: `connector:${slot.source}` });
         continue;
       }
       const given = inputs.find((i) => i.slot === slot.slot) ?? (version.recipe.inputs.length === 1 && inputs.length === 1 ? inputs[0] : undefined);

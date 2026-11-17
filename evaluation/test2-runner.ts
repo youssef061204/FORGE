@@ -193,8 +193,10 @@ function wilson(k: number, n: number): [number, number] {
 const pctile = (xs: number[], q: number) => (xs.length ? Math.round([...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(q * xs.length))]) : null);
 
 async function main() {
-  const text = readFileSync("evaluation/test2/missions.json", "utf8");
-  const manifest = JSON.parse(readFileSync("evaluation/test2/manifest.json", "utf8"));
+  // --set=dev2 iterates on the development missions; the default is the frozen test set.
+  const set = args.get("--set") ?? "test2";
+  const text = readFileSync(`evaluation/${set}/missions.json`, "utf8");
+  const manifest = set === "test2" ? JSON.parse(readFileSync("evaluation/test2/manifest.json", "utf8")) : { sha256: sha(text) };
   if (sha(text) !== manifest.sha256) throw new Error("test2/missions.json does not match its frozen hash; record an erratum instead of editing it");
   const corpus = JSON.parse(text) as { cases: Mission[] };
   const only = args.get("--only")?.split(",");
@@ -209,7 +211,7 @@ async function main() {
   const drafts = Number(args.get("--drafts") ?? 5);
   const commit = execSync("git rev-parse --short HEAD").toString().trim();
   const dirty = execSync("git status --porcelain src evaluation/test2-runner.ts").toString().trim().length > 0;
-  const outDir = args.get("--out") ?? join("evaluation", "results", `${new Date().toISOString().slice(0, 10)}-${commit}${dirty ? "-dirty" : ""}-test2-${mode}`);
+  const outDir = args.get("--out") ?? join("evaluation", "results", `${new Date().toISOString().slice(0, 10)}-${commit}${dirty ? "-dirty" : ""}-${set}-${mode}`);
   mkdirSync(join(outDir, "tapes"), { recursive: true });
   const product = mode === "product" ? ((await import(PRODUCT_ADAPTER)) as { runProductMission: (m: Mission, t: OllamaTransport, d: number, e: (b: BuildEventBody) => void, ev: BuildEvent[]) => Promise<Observed> }) : undefined;
   console.log(`test2 mode=${mode} cases=${cases.length} model=${model} out=${outDir}`);
@@ -236,7 +238,7 @@ async function main() {
   const tally = (key: string) => Object.fromEntries([...new Set(results.map((r) => r[key] as string))].map((k) => [k, { n: results.filter((r) => r[key] === k).length, passed: results.filter((r) => r[key] === k && r.status === "passed").length }]));
   const decisions = results.filter((r) => ["CONNECT", "CLARIFY", "UNSUPPORTED"].includes(r.expectedRoute as string));
   const summary = {
-    corpus: `test2-${mode}`,
+    corpus: `${set}-${mode}`,
     corpusHash: manifest.sha256,
     model,
     hardware: process.env.FORGE_HARDWARE ?? "NVIDIA GeForce RTX 5050 Laptop GPU (8 GB)",
@@ -258,7 +260,7 @@ async function main() {
     modelCalls: results.reduce((s, r) => s + (r.modelCalls as number), 0),
     command: `npx tsx evaluation/test2-runner.ts --mode=${mode} --drafts=${drafts}`,
   };
-  writeFileSync(join(outDir, "test2.json"), JSON.stringify({ summary, results }, null, 2) + "\n");
+  writeFileSync(join(outDir, `${set}.json`), JSON.stringify({ summary, results }, null, 2) + "\n");
   console.log(JSON.stringify({ ...summary, byCategory: summary.byCategory }, null, 2));
 }
 

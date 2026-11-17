@@ -10,6 +10,7 @@ export const CAPABILITIES = {
   "notify.local": { label: "Show a notification on this computer", connected: true },
   "email.send": { label: "Send email", connected: false },
   "email.read": { label: "Read your email", connected: false },
+  "email.draft": { label: "Save draft emails", connected: false },
   "calendar.create": { label: "Create calendar events", connected: false },
   "calendar.read": { label: "Read your calendar", connected: false },
   "web.fetch": { label: "Fetch pages or data from the internet", connected: false },

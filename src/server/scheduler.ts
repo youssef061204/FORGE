@@ -39,7 +39,12 @@ export class Scheduler {
     const v = repo.version(tool.id, tool.currentVersion);
     if (!v) return undefined;
     const fileSlots = v.recipe.inputs.filter((i) => !i.source);
-    const inputs = fileSlots.map((i, k) => ({ slot: i.slot, fileId: tool.lastFileIds[k] }));
+    const last = tool.lastFileIds.map((id) => repo.file(id)).filter((f) => f !== undefined);
+    const inputs = fileSlots.map((i, k) => {
+      const named = v.grants.find((g) => g.kind === "read" && g.slot === i.slot && g.file);
+      const file = (named && last.find((f) => f.name === (named as { file?: string }).file)) ?? last[k];
+      return { slot: i.slot, fileId: file?.id };
+    });
     if (inputs.some((i) => !i.fileId)) return undefined;
     return broker.run(tool.id, inputs, { eventKey, trigger, now });
   }

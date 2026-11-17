@@ -621,4 +621,74 @@ export const EXEMPLARS: Exemplar[] = [
     },
     expect: "day,visits\n2026-07-01,15\n2026-07-02,12\n",
   },
+  // ---- connected services: actions and monitors --------------------------
+  {
+    id: "holds-ready-notify",
+    request: "Send me a notification for every library hold that is ready, saying the book title.",
+    files: csv("library_holds", "library-holds.json", '[{"id":"h1","title":"Piranesi","status":"Ready"},{"id":"h2","title":"Circe","status":"waiting"},{"id":"h3","title":"Kindred","status":"ready"}]'),
+    recipe: {
+      inputs: [{ slot: "library_holds", format: "json" }],
+      steps: [{ op: "filter", where: "lower(status) == 'ready'" }],
+      outputs: [{ kind: "action", op: "notify.send", args: { title: "'Hold ready'", text: "concat(title, ' is ready to collect')" } }],
+    },
+    expect: '[\n  {\n    "title": "Hold ready",\n    "text": "Piranesi is ready to collect"\n  },\n  {\n    "title": "Hold ready",\n    "text": "Kindred is ready to collect"\n  }\n]\n',
+  },
+  {
+    id: "disk-monitor-once",
+    request: "Alert me once about each server whose disk is over 90 percent used. Check every 10 minutes.",
+    files: csv("servers_disks", "servers-disks.json", '[{"host":"web-1","used_pct":93},{"host":"db-1","used_pct":71},{"host":"cache-2","used_pct":97}]'),
+    recipe: {
+      inputs: [{ slot: "servers_disks", format: "json" }],
+      steps: [
+        { op: "filter", where: "num(used_pct) > 90" },
+        { op: "unseen", by: ["host"] },
+      ],
+      outputs: [{ kind: "action", op: "notify.send", args: { text: "concat(host, ' disk is ', used_pct, '% full')" } }],
+    },
+    expect: '[\n  {\n    "text": "web-1 disk is 93% full"\n  },\n  {\n    "text": "cache-2 disk is 97% full"\n  }\n]\n',
+  },
+  {
+    id: "talks-to-calendar",
+    request: "Book every session listed in talks.csv into my agenda, named after the session, beginning at starts_at.",
+    files: csv("talks", "talks.csv", "talk,room,starts_at\nRust at scale,A,2027-05-02T10:00:00Z\nTiny models,B,2027-05-02T13:30:00Z\n"),
+    recipe: {
+      inputs: [{ slot: "talks", format: "csv" }],
+      steps: [],
+      outputs: [{ kind: "action", op: "calendar.create", args: { title: "talk", start: "starts_at" } }],
+    },
+    expect: '[\n  {\n    "title": "Rust at scale",\n    "start": "2027-05-02T10:00:00Z"\n  },\n  {\n    "title": "Tiny models",\n    "start": "2027-05-02T13:30:00Z"\n  }\n]\n',
+  },
+  {
+    id: "rentals-flag-late",
+    request: "Set the status of every bike rental that came back late to flagged.",
+    files: csv("bikes_rentals", "bikes-rentals.json", '[{"id":"r1","bike":"B7","late":true,"status":"closed"},{"id":"r2","bike":"B2","late":false,"status":"closed"}]'),
+    recipe: {
+      inputs: [{ slot: "bikes_rentals", format: "json" }],
+      steps: [{ op: "filter", where: "bool(late)" }],
+      outputs: [{ kind: "action", op: "bikes.update", args: { id: "id", status: "'flagged'" } }],
+    },
+    expect: '[\n  {\n    "id": "r1",\n    "status": "flagged"\n  }\n]\n',
+  },
+  {
+    id: "donor-thanks-drafts",
+    request: "Draft a thank-you note to every donor in donors.csv who gave more than 100, addressed to their email.",
+    files: csv("donors", "donors.csv", "name,email,gift\nIrene,irene@mail.test,250\nPavel,pavel@mail.test,40\n"),
+    recipe: {
+      inputs: [{ slot: "donors", format: "csv" }],
+      steps: [{ op: "filter", where: "num(gift) > 100" }],
+      outputs: [{ kind: "action", op: "mail.draft", args: { to: "email", subject: "'Thank you'", body: "concat('Dear ', name, ', thank you for your gift.')" } }],
+    },
+    expect: '[\n  {\n    "to": "irene@mail.test",\n    "subject": "Thank you",\n    "body": "Dear Irene, thank you for your gift."\n  }\n]\n',
+  },
+  {
+    id: "orders-total-to-chat",
+    request: "Post the number of orders and their total value from orders.csv to the team channel as one message.",
+    files: csv("orders", "orders.csv", "order,value\n1,20\n2,35\n3,5\n"),
+    recipe: {
+      inputs: [{ slot: "orders", format: "csv" }],
+      steps: [{ op: "summarize", set: { n: "count()", total: "sum(num(value))" } }],
+      outputs: [{ kind: "action", op: "chat.post", args: { text: "concat(n, ' orders worth ', total)" } }],
+    },
+    expect: '[\n  {\n    "text": "3 orders worth 60"\n  }\n]\n',
+  },
 ];

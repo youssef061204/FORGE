@@ -447,13 +447,16 @@ export function Preview({
                   >
                     {f.name.startsWith("view:")
                       ? f.name.slice(5) + " chart"
-                      : f.name}
+                      : f.name.startsWith("action:")
+                        ? `→ ${f.name.slice(7)}`
+                        : f.name}
                   </button>
                 ))}
                 {!readOnly &&
                   onFix &&
                   file &&
-                  !file.name.startsWith("view:") && (
+                  !file.name.startsWith("view:") &&
+                  !file.name.startsWith("action:") && (
                     <button
                       onClick={() => setFixing(!fixing)}
                       className="ml-auto text-[12px] text-brass-hi hover:underline"
@@ -475,7 +478,12 @@ export function Preview({
                   onFix={(e) => (setFixing(false), onFix?.(e))}
                 />
               )}
-              {file && !file.name.startsWith("view:") && (
+              {file && file.name.startsWith("action:") && (
+                <p className="mt-2 text-[12px] text-amber">
+                  Would ask {file.name.slice(7)} {file.table.total} {file.table.total === 1 ? "time" : "times"}. Nothing happens until you approve, and then only through its permission.
+                </p>
+              )}
+              {file && !file.name.startsWith("view:") && !file.name.startsWith("action:") && (
                 <p className="num mt-2 text-[12px] text-faint">
                   {file.name} · {file.table.total} rows ·{" "}
                   {file.bytes.toLocaleString()} bytes

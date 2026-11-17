@@ -45,7 +45,7 @@ export function actionSpec(op: ConnectorOperation): { op: string; required: stri
 
 /** A connector read becomes an input file with this name, so drafts see its rows like any file. */
 export function readFileName(op: ConnectorOperation): string {
-  return `${op.id}.json`;
+  return `${op.id.replace(/\./g, "-")}.json`;
 }
 
 /** The file text a connector read becomes, at build time and at run time alike. */
