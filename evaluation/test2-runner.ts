@@ -170,7 +170,7 @@ async function runFilesMode(m: Mission, transport: OllamaTransport, drafts: numb
     const inputs = loadInputs(recipe, named);
     const plan = compileRecipe(recipe, Object.fromEntries(Object.entries(inputs).map(([k, t]) => [k, schemaOf(profileTable(t))])), { now: m.now });
     const run = runPlan(plan, inputs, { now: m.now });
-    o.files = run.outputs.filter((x) => x.kind === "file").map((x) => ({ name: (x as { output: { name: string } }).output.name, text: (x as { text: string }).text }));
+    o.files = run.outputs.flatMap((x) => (x.kind === "file" ? [{ name: x.name, text: x.text }] : []));
     o.permissions = [
       ...recipe.inputs.map((i) => {
         const name = named.find((f) => f.slot === i.slot)?.name;
