@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: "#0c0a09", width: "device-width", initialScale: 1 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const mode = process.env.FORGE_MODE === "showcase" ? "showcase" : "local";
+  const mode = process.env.FORGE_MODE?.trim() === "showcase" ? "showcase" : "local";
   return (
     <html lang="en">
       <body>

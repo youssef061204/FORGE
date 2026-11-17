@@ -34,7 +34,7 @@ export async function modelStatus(force = false): Promise<{ status: ModelStatus;
     cache = { at: Date.now(), status: { state: "scripted" }, transport: new ScriptedTransport(scriptedResponder, "scripted", 4) };
     return cache;
   }
-  if (process.env.FORGE_MODE === "showcase") {
+  if (process.env.FORGE_MODE?.trim() === "showcase") {
     cache = { at: Date.now(), status: { state: "offline", reason: "Showcase mode plays recorded builds." } };
     return cache;
   }

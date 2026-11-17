@@ -141,3 +141,47 @@ What it says, read after the run:
   plausible reading (wrong key, missing label prefix, wrong grouping).
 - Everything after this is a developmental follow-up, not a pristine holdout
   score.
+
+## Test set 2 (connectors, end to end)
+
+50 missions written for connectors and frozen by hash at `7376a5c`, before
+any connector code existed (`evaluation/test2/`, sha256 in `manifest.json`).
+Expected values are hand-written literals. The set was written by the same
+author as the code, which is why the before/after comparison on the same
+frozen set matters more than the absolute number.
+
+```bash
+npx tsx evaluation/test2-runner.ts --mode=files     # the baseline: service data handed over as files
+npx tsx evaluation/test2-runner.ts --mode=product   # build, approve, broker runs, repeated event, scheduled ticks
+```
+
+Product mode is the whole path: fresh local inference, approval through
+`BuildService.approve` (re-derived from the stored events), runs through the
+broker against generic fixture connectors, the initial event repeated (it
+must write nothing new), and every scheduled tick through `Scheduler.fire`.
+A mission passes only with the right route, exact outputs, the exact calls in
+order, the exact permission set, a schedule when one was asked for, and zero
+duplicate writes.
+
+| run | result | 95% interval |
+| --- | --- | --- |
+| before connectors (`e37c40b`, files mode) | 20 / 50 | 27.6–53.8% |
+| final (`792a22c`, product mode), one run | **28 / 50** | 42.3–68.8% |
+
+By category (final): files 13/18, mail 5/6, installed tools 3/5, clarify
+2/3, unsupported 2/3, connect 2/4, monitors 1/5, calendar 0/6.
+
+Read after the run, nothing changed in response:
+
+- **Calendar (0/6).** Date-of-day grouping, "tomorrow", overlap detection and
+  "the next hour" all need date arithmetic that drafts got wrong or never
+  completed; creating events produced the title text `:project due` (a
+  template the repair did not cover).
+- **Monitors (1/5).** Two drafts sent the same text for every item (the
+  identical-calls property only fires on more than one call in the *first*
+  run), one wrote `$text` literally, one never passed.
+- **Routing.** Two notify requests that mention email were sent to CONNECT
+  because "email" triggered the email-sending lexicon (t23, t35); reuse of an
+  installed tool from loose wording (t36, t38) is not implemented (reuse is
+  exact-request only); two connection requests (t41 SMS, t44 email when no
+  mail connector exists) were drafted instead of refused.
