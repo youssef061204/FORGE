@@ -27,6 +27,23 @@ export class Scheduler {
     this.timer = undefined;
   }
 
+  /**
+   * Runs a tool once for a trigger event, through the broker like any run.
+   * Connector-fed slots need nothing here; file slots reuse the files the tool
+   * last ran on. The same event key never commits twice.
+   */
+  async fire(toolId: string, eventKey: string, trigger = "schedule", now?: string) {
+    const { repo, broker } = this.forge;
+    const tool = repo.tool(toolId);
+    if (!tool?.currentVersion) return undefined;
+    const v = repo.version(tool.id, tool.currentVersion);
+    if (!v) return undefined;
+    const fileSlots = v.recipe.inputs.filter((i) => !i.source);
+    const inputs = fileSlots.map((i, k) => ({ slot: i.slot, fileId: tool.lastFileIds[k] }));
+    if (inputs.some((i) => !i.fileId)) return undefined;
+    return broker.run(tool.id, inputs, { eventKey, trigger, now });
+  }
+
   async tick(now = Date.now()) {
     if (this.running) return;
     this.running = true;
@@ -35,17 +52,17 @@ export class Scheduler {
       for (const tool of repo.tools()) {
         if (tool.status !== "active" || !tool.schedule || tool.schedule.kind === "manual") continue;
         const v = repo.version(tool.id, tool.currentVersion!);
-        if (!v || v.recipe.inputs.length !== 1) continue;
-        const slot = v.recipe.inputs[0].slot;
+        if (!v) continue;
         if (tool.schedule.kind === "interval") {
           const period = Math.max(1, tool.schedule.minutes) * 60_000;
           const bucket = Math.floor(now / period);
           const last = repo.runs(tool.id, 1)[0];
-          if (last && Date.now() - Date.parse(last.at) < period) continue;
-          const fileId = tool.lastFileIds[0];
-          if (!fileId) continue;
-          await broker.run(tool.id, [{ slot, fileId }], { eventKey: `interval:${bucket}`, trigger: "schedule" }).catch(() => undefined);
+          if (last && now - Date.parse(last.at) < period) continue;
+          await this.fire(tool.id, `interval:${bucket}`).catch(() => undefined);
         } else {
+          const fileSlots = v.recipe.inputs.filter((i) => !i.source);
+          if (fileSlots.length !== 1) continue;
+          const slot = fileSlots[0].slot;
           const folder = resolve(tool.schedule.folder);
           let names: string[];
           try {

@@ -137,6 +137,8 @@ export function englishStep(step: Step, known: Set<string> = new Set()): string 
       return step.offset ? `Skip ${step.offset} rows, then keep the next ${step.n}.` : `Keep the first ${step.n} rows.`;
     case "union":
       return `Add the rows of ${step.with} underneath.`;
+    case "unseen":
+      return `Keep only rows whose ${list(step.by.map((b) => safeExpr(b)))} it hasn't handled in an earlier run.`;
   }
 }
 
@@ -144,6 +146,10 @@ export function englishOutput(output: Output): string {
   if (output.kind === "view") {
     const what = output.type === "table" ? "a table" : output.type === "stat" ? "a single number" : `a ${output.type} chart`;
     return output.x && output.y ? `Show ${what} of ${output.y} by ${output.x}.` : `Show ${what}.`;
+  }
+  if (output.kind === "action") {
+    const args = Object.entries(output.args).map(([k, v]) => `${k} = ${safeExpr(v)}`);
+    return `For each row, ask to run ${output.op} with ${list(args)}. Nothing happens unless its permission allows it.`;
   }
   const shape = output.shape;
   let detail = "";
@@ -160,7 +166,7 @@ export function englishRecipe(recipe: Recipe, columnsOf?: (slot: string) => stri
   const lines: EnglishLine[] = recipe.inputs.map((input, i) => ({
     kind: "input",
     index: i,
-    text: `Read ${input.slot}${input.format ? ` (${input.format.toUpperCase()})` : ""}.`,
+    text: input.source ? `Read ${input.slot} from ${input.source}.` : `Read ${input.slot}${input.format ? ` (${input.format.toUpperCase()})` : ""}.`,
   }));
   const known = new Set<string>(columnsOf?.(recipe.inputs[0].slot) ?? []);
   recipe.steps.forEach((step, i) => {

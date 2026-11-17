@@ -59,6 +59,8 @@ export const stepSchema = z.discriminatedUnion("op", [
     })
     .strict(),
   z.object({ op: z.literal("union"), with: name, ...base }).strict(),
+  /** Keeps rows whose key no earlier run of this tool has handled (monitors). */
+  z.object({ op: z.literal("unseen"), by: z.array(exprText).min(1).max(8), ...base }).strict(),
 ]);
 export type Step = z.infer<typeof stepSchema>;
 export type StepOp = Step["op"];
@@ -89,6 +91,15 @@ export const outputSchema = z.discriminatedUnion("kind", [
     .strict(),
   z
     .object({
+      /** One proposed connector call per row; the broker decides. */
+      kind: z.literal("action"),
+      op: z.string().min(1).max(80).regex(/^[A-Za-z][\w-]*(\.[\w-]+)+$/, "a connector operation such as notify.send"),
+      args: z.record(name, exprText).refine((m) => Object.keys(m).length > 0, "needs at least one argument"),
+      from: name.optional(),
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal("view"),
       type: z.enum(["bar", "line", "table", "stat"]),
       from: name.optional(),
@@ -101,12 +112,15 @@ export const outputSchema = z.discriminatedUnion("kind", [
 export type Output = z.infer<typeof outputSchema>;
 export type FileOutput = Extract<Output, { kind: "file" }>;
 export type ViewOutput = Extract<Output, { kind: "view" }>;
+export type ActionOutput = Extract<Output, { kind: "action" }>;
 
 export const inputSchema = z
   .object({
     slot: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,31}$/, "a short name such as orders"),
     format: z.enum(["csv", "tsv", "json", "text"]).optional(),
     path: z.string().max(200).optional(),
+    /** Set by FORGE, not the model: the connector read that fills this slot. */
+    source: z.string().max(120).optional(),
   })
   .strict();
 export type InputSlot = z.infer<typeof inputSchema>;
@@ -123,7 +137,7 @@ export type Recipe = z.infer<typeof recipeSchema>;
 export const RECIPE_VERSION = "forge-recipe/1";
 
 /** JSON Schema given to the model so structure is guaranteed by grammar. */
-export function recipeJsonSchema(slots?: string[]): Record<string, unknown> {
+export function recipeJsonSchema(slots?: string[], actions?: string[]): Record<string, unknown> {
   const str = { type: "string" };
   const strMap = { type: "object", additionalProperties: str };
   const strList = { type: "array", items: str };
@@ -167,6 +181,7 @@ export function recipeJsonSchema(slots?: string[]): Record<string, unknown> {
             step("match", { column: str, pattern: str, keep: { enum: ["matching", "all"] } }, ["column", "pattern"]),
             step("limit", { n: { type: "integer" }, offset: { type: "integer" } }, ["n"]),
             step("union", { with: str }, ["with"]),
+            step("unseen", { by: strList }, ["by"]),
           ],
         },
       },
@@ -210,6 +225,16 @@ export function recipeJsonSchema(slots?: string[]): Record<string, unknown> {
               required: ["kind", "name", "format"],
               additionalProperties: false,
             },
+            ...(actions?.length
+              ? [
+                  {
+                    type: "object",
+                    properties: { kind: { const: "action" }, op: { enum: actions }, args: strMap, from: str },
+                    required: ["kind", "op", "args"],
+                    additionalProperties: false,
+                  },
+                ]
+              : []),
             {
               type: "object",
               properties: {

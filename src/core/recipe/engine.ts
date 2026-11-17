@@ -20,7 +20,7 @@ import {
   type ValueType,
 } from "./functions";
 import { RegexError, safeRegex } from "./regex";
-import type { FileOutput, Output, Recipe, Step, ViewOutput } from "./schema";
+import type { ActionOutput, FileOutput, Output, Recipe, Step, ViewOutput } from "./schema";
 import { compare, equal, numberText, passes, sortCompare, toNumber, toText, ValueError } from "./values";
 
 export type ColumnInfo = { name: string; type: ValueType };
@@ -31,11 +31,14 @@ export const ENGINE_LIMITS = {
   outputRows: 200_000,
   lineagePerRow: 5_000,
   sampleRows: 200,
+  /** connector calls one run may propose */
+  maxCalls: 500,
 };
 
 type RowFn = (row: Row) => Json;
 type AggFn = (rows: Row[]) => Json;
-type Env = EvalContext;
+/** seen: keys earlier runs handled, per unseen step; fresh: keys this run is about to handle. */
+type Env = EvalContext & { seen?: Record<number, Set<string>>; fresh?: Record<number, string[]> };
 
 type Windows = { list: AggFn[]; values: Json[]; columns: ColumnInfo[] };
 type Ctx = {
@@ -446,7 +449,11 @@ type CompiledStep = {
 
 export type CompiledOutput =
   | { kind: "file"; output: FileOutput; source: string; columns: string[] }
-  | { kind: "view"; output: ViewOutput; source: string; columns: string[] };
+  | { kind: "view"; output: ViewOutput; source: string; columns: string[] }
+  | { kind: "action"; output: ActionOutput; source: string; columns: string[]; args: [string, RowFn][] };
+
+/** What FORGE knows about a connector operation when it compiles a recipe. */
+export type ActionSpec = { op: string; required: string[]; properties: string[]; description?: string };
 
 export type Plan = {
   steps: CompiledStep[];
@@ -703,6 +710,34 @@ function compileStepBody(step: Step, index: number, ctxBase: Omit<Ctx, "columns"
               if (t.lin) lin.push(t.lin[i]);
             } else if (track) dropped.push(i);
           });
+          return { columns: t.columns, rows, lin: t.lin ? lin : undefined, dropped };
+        },
+      };
+    }
+    case "unseen": {
+      const by = step.by.map((src, i) => scalar(src, `by[${i}]`).fn);
+      return {
+        columns,
+        run: (t, _, meter, track) => {
+          meter.add(t.rows.length, index);
+          const seen = ctx.env.seen?.[index] ?? new Set<string>();
+          const fresh: string[] = [];
+          const rows: Row[] = [];
+          const lin: number[][] = [];
+          const dropped: number[] = [];
+          guard(index, () =>
+            t.rows.forEach((r, i) => {
+              const k = keyOf(by.map((f) => f(r)));
+              if (seen.has(k) || fresh.includes(k)) {
+                if (track) dropped.push(i);
+                return;
+              }
+              fresh.push(k);
+              rows.push(r);
+              if (t.lin) lin.push(t.lin[i]);
+            }),
+          );
+          (ctx.env.fresh ??= {})[index] = fresh;
           return { columns: t.columns, rows, lin: t.lin ? lin : undefined, dropped };
         },
       };
@@ -965,7 +1000,7 @@ function compileStepBody(step: Step, index: number, ctxBase: Omit<Ctx, "columns"
 }
 
 /** Check a recipe against the real input schemas. Throws RecipeError. */
-export function compileRecipe(recipe: Recipe, inputs: InputSchemas, options: { now?: string } = {}): Plan {
+export function compileRecipe(recipe: Recipe, inputs: InputSchemas, options: { now?: string; actions?: ActionSpec[] } = {}): Plan {
   const diagnostics: Diagnostic[] = [];
   const env: Env = { now: options.now ?? "1970-01-01T00:00:00.000Z" };
   const tableSchemas: Record<string, ColumnInfo[]> = {};
@@ -1046,6 +1081,28 @@ export function compileRecipe(recipe: Recipe, inputs: InputSchemas, options: { n
         if (output.format === "text" && !output.columns && !(shape && typeof shape === "object" && "values" in shape) && cols.length !== 1 && !cols.includes("line"))
           diagnostics.push({ code: "TEXT_COLUMN", where, message: "a text file writes one column per line; say which one", hint: `add "shape": {"values": "${cols[0]}"}` });
         outputs.push({ kind: "file", output, source, columns: output.columns ?? cols });
+      } else if (output.kind === "action") {
+        const spec = options.actions?.find((a) => a.op === output.op);
+        if (options.actions && !spec) {
+          const guess = didYouMean(output.op, options.actions.map((a) => a.op));
+          diagnostics.push({ code: "UNKNOWN_ACTION", where: `${where}.op`, message: `there is no connected operation "${output.op}"`, hint: guess ? `did you mean ${guess}?` : options.actions.length ? `connected operations are ${options.actions.map((a) => a.op).join(", ")}` : "nothing that can act is connected" });
+          return;
+        }
+        if (spec) {
+          for (const r of spec.required) if (!(r in output.args)) diagnostics.push({ code: "MISSING_ARGUMENT", where: `${where}.args`, message: `${output.op} needs "${r}"`, hint: `add "${r}": <expression> to args; it takes ${spec.properties.join(", ")}` });
+          for (const k of Object.keys(output.args)) if (!spec.properties.includes(k)) diagnostics.push({ code: "UNKNOWN_ARGUMENT", where: `${where}.args.${k}`, message: `${output.op} has no argument "${k}"`, hint: `it takes ${spec.properties.join(", ")}` });
+        }
+        const ctx: Ctx = { columns: schema, tables: Object.keys(tableSchemas), where, env };
+        const args: [string, RowFn][] = [];
+        for (const [k, src] of Object.entries(output.args)) {
+          try {
+            args.push([k, compileScalar(parse(src, { ...ctx, where: `${where}.args.${k}` }), { ...ctx, where: `${where}.args.${k}` }, src).fn]);
+          } catch (error) {
+            if (error instanceof Fail) diagnostics.push(error.d);
+            else throw error;
+          }
+        }
+        outputs.push({ kind: "action", output, source, columns: cols, args });
       } else {
         check(output.x, "x");
         check(output.y, "y");
@@ -1069,7 +1126,9 @@ export type FileResult = {
   value?: Json;
 };
 export type ViewResult = { kind: "view"; output: ViewOutput; table: TableData };
-export type OutputResult = FileResult | ViewResult;
+/** Proposed calls; nothing happens until the broker commits them. text is their canonical JSON. */
+export type ActionResult = { kind: "action"; name: string; op: string; calls: { args: Record<string, Json>; lineage?: number[] }[]; text: string; table: TableData };
+export type OutputResult = FileResult | ViewResult | ActionResult;
 
 export type RunResult = {
   outputs: OutputResult[];
@@ -1079,6 +1138,8 @@ export type RunResult = {
   ms: number;
   /** input row ids: id = offset[slot] + row index */
   offsets: Record<string, number>;
+  /** keys each unseen step handled this run; the broker remembers them once effects commit */
+  fresh: Record<number, string[]>;
 };
 
 export type RunOptions = {
@@ -1086,6 +1147,8 @@ export type RunOptions = {
   workLimit?: number;
   now?: string;
   sampleRows?: number;
+  /** keys earlier runs handled, per unseen step index */
+  seen?: Record<number, string[]>;
 };
 
 export function encodeFile(output: FileOutput, table: TableData, columns: string[]): { text: string; value?: Json } {
@@ -1142,6 +1205,8 @@ function cleanNumbers(v: Json): Json {
 export function runPlan(plan: Plan, inputs: Record<string, Table>, options: RunOptions = {}): RunResult {
   const started = typeof performance !== "undefined" ? performance.now() : Date.now();
   plan.env.now = options.now ?? plan.env.now;
+  plan.env.seen = Object.fromEntries(Object.entries(options.seen ?? {}).map(([k, v]) => [k, new Set(v)]));
+  plan.env.fresh = {};
   const meter = new Meter(options.workLimit ?? ENGINE_LIMITS.work);
   const track = options.instrument === true;
   const sampleRows = options.sampleRows ?? ENGINE_LIMITS.sampleRows;
@@ -1191,6 +1256,14 @@ export function runPlan(plan: Plan, inputs: Record<string, Table>, options: RunO
   const outputs: OutputResult[] = plan.outputs.map((o, i) => {
     const table = tables.get(o.source)!;
     if (o.kind === "view") return { kind: "view", output: o.output, table };
+    if (o.kind === "action") {
+      if (table.rows.length > ENGINE_LIMITS.maxCalls)
+        throw new RecipeRuntimeError(-1, `${o.output.op} would be called ${table.rows.length} times; the limit is ${ENGINE_LIMITS.maxCalls}`, "OUTPUT_BUDGET");
+      const calls = guard(-1, () =>
+        table.rows.map((r, j) => ({ args: cleanNumbers(Object.fromEntries(o.args.map(([k, fn]) => [k, fn(r)]))) as Record<string, Json>, lineage: table.lin?.[j] })),
+      );
+      return { kind: "action", name: `action:${o.output.op}`, op: o.output.op, calls, text: JSON.stringify(calls.map((c) => c.args), null, 2) + "\n", table: { columns: o.columns, rows: table.rows, lin: table.lin } };
+    }
     if (table.rows.length > ENGINE_LIMITS.outputRows)
       throw new RecipeRuntimeError(-1, `${o.output.name} would have more than ${ENGINE_LIMITS.outputRows.toLocaleString("en-US")} rows`, "OUTPUT_BUDGET");
     const { text, value } = guard(-1, () => encodeFile(o.output, table, o.columns));
@@ -1206,7 +1279,7 @@ export function runPlan(plan: Plan, inputs: Record<string, Table>, options: RunO
     };
   });
   const ended = typeof performance !== "undefined" ? performance.now() : Date.now();
-  return { outputs, snapshots: track ? snapshots : undefined, tables, work: meter.work, ms: ended - started, offsets };
+  return { outputs, snapshots: track ? snapshots : undefined, tables, work: meter.work, ms: ended - started, offsets, fresh: plan.env.fresh ?? {} };
 }
 
 export { AGGREGATES };

@@ -45,6 +45,13 @@ const MIGRATIONS: string[] = [
    CREATE TABLE memory (
      id TEXT PRIMARY KEY, request TEXT NOT NULL, recipe TEXT NOT NULL, files TEXT NOT NULL, created_at TEXT NOT NULL);
    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`,
+  // Connectors: what monitors have already handled, and notifications shown.
+  `CREATE TABLE tool_seen (
+     tool_id TEXT NOT NULL, step INTEGER NOT NULL, key TEXT NOT NULL, at TEXT NOT NULL,
+     PRIMARY KEY (tool_id, step, key));
+   CREATE TABLE notifications (
+     id TEXT PRIMARY KEY, tool_id TEXT, title TEXT NOT NULL, text TEXT NOT NULL, effect_key TEXT,
+     read INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL);`,
 ];
 
 export function forgeHome(): string {

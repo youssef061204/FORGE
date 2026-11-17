@@ -71,15 +71,17 @@ export type ReceiptRow = {
   runId?: string;
   toolId: string;
   version: number;
-  kind: "write" | "view" | "approve" | "revoke" | "deny" | "install";
+  kind: "write" | "view" | "approve" | "revoke" | "deny" | "install" | "call" | "read";
   target: string;
   detail: string;
-  status: "committed" | "deduplicated" | "denied" | "recorded";
+  status: "committed" | "deduplicated" | "denied" | "recorded" | "failed";
   effectKey?: string;
   artifactId?: string;
   at: string;
 };
 export type ArtifactRow = { id: string; runId: string; toolId: string; name: string; format: string; bytes: number; sha256: string; text: string; createdAt: string };
+
+export type NotificationRow = { id: string; toolId: string | null; title: string; text: string; read: boolean; at: string };
 
 export class Repo {
   constructor(readonly db: DB) {}
@@ -338,6 +340,27 @@ export class Repo {
   }
   memory(): { id: string; request: string; recipe: Recipe; files: { name: string; text: string }[] }[] {
     return (this.db.prepare("SELECT * FROM memory ORDER BY created_at DESC LIMIT 200").all() as Record<string, string>[]).map((r) => ({ id: r.id, request: r.request, recipe: j(r.recipe, {} as Recipe), files: j(r.files, []) }));
+  }
+
+  seen(toolId: string): Record<number, string[]> {
+    const out: Record<number, string[]> = {};
+    for (const r of this.db.prepare("SELECT step, key FROM tool_seen WHERE tool_id = ?").all(toolId) as { step: number; key: string }[]) (out[r.step] ??= []).push(r.key);
+    return out;
+  }
+  markSeen(toolId: string, fresh: Record<number, string[]>) {
+    const ins = this.db.prepare("INSERT OR IGNORE INTO tool_seen (tool_id, step, key, at) VALUES (?,?,?,?)");
+    for (const [step, keys] of Object.entries(fresh)) for (const k of keys) ins.run(toolId, Number(step), k, now());
+  }
+  addNotification(n: { toolId?: string; title: string; text: string; effectKey?: string }): NotificationRow {
+    const row: NotificationRow = { id: `n_${randomUUID().slice(0, 12)}`, toolId: n.toolId ?? null, title: n.title, text: n.text, read: false, at: now() };
+    this.db.prepare("INSERT INTO notifications (id, tool_id, title, text, effect_key, read, at) VALUES (?,?,?,?,?,0,?)").run(row.id, row.toolId, row.title, row.text, n.effectKey ?? null, row.at);
+    return row;
+  }
+  notifications(limit = 50): NotificationRow[] {
+    return (this.db.prepare("SELECT * FROM notifications ORDER BY at DESC LIMIT ?").all(limit) as Record<string, string | number | null>[]).map((r) => ({ id: String(r.id), toolId: (r.tool_id as string) ?? null, title: String(r.title), text: String(r.text), read: r.read === 1, at: String(r.at) }));
+  }
+  markNotificationsRead() {
+    this.db.prepare("UPDATE notifications SET read = 1 WHERE read = 0").run();
   }
 
   setting<T>(key: string, fallback: T): T {

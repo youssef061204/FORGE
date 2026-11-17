@@ -161,6 +161,12 @@ function step(s: Step, i: number, src: string, out: string): string {
     case "union":
       L(`const ${out} = [...T, ...tables[${S(s.with)}]];`);
       break;
+    case "unseen": {
+      // Memory from earlier runs is H.seen[i] (empty when verifying).
+      L(`const seen = new Set<string>(H.seen?.[${i}] ?? []); const ${out}: Row[] = [];`);
+      L(`for (const r of T) { const k = H.key([${s.by.map((b) => e(b)).join(", ")}]); if (seen.has(k)) continue; seen.add(k); ${out}.push(r); }`);
+      break;
+    }
   }
   return lines.join("\n");
 }

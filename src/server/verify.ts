@@ -28,7 +28,8 @@ export function compileEmitted(source: string): Emitted {
 function interpreted(plan: Plan, inputs: Inputs, now: string): string {
   try {
     const r = runPlan(plan, inputs, { now, workLimit: 2_000_000 });
-    return JSON.stringify(r.outputs.filter((o) => o.kind === "file").map((o) => (o as { text: string }).text));
+    // Files compare by encoded text; actions by the rows that feed their calls.
+    return JSON.stringify(r.outputs.filter((o) => o.kind !== "view").map((o) => (o.kind === "file" ? o.text : JSON.stringify(o.table.rows))));
   } catch (e) {
     return `error:${(e as { code?: string }).code ?? "VALUE"}`;
   }
@@ -45,8 +46,9 @@ function emitted(run: Emitted, recipe: Recipe, plan: Plan, inputs: Inputs, now: 
     }
     const out = run(tables, cols, helpers);
     const texts = plan.outputs
-      .filter((o) => o.kind === "file")
+      .filter((o) => o.kind !== "view")
       .map((o) => {
+        if (o.kind === "action") return JSON.stringify((o.output.from ? out[o.output.from] : out.__final) ?? []);
         const spec = o.output as Extract<Recipe["outputs"][number], { kind: "file" }>;
         const rows = (spec.from ? out[spec.from] : out.__final) ?? [];
         const columns = spec.columns ?? cols[spec.from ?? Object.keys(cols).at(-1)!] ?? [];

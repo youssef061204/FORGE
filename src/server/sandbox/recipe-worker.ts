@@ -17,9 +17,11 @@ export type WorkerJob = {
   now: string;
   instrument: boolean;
   workLimit: number;
+  /** keys earlier runs handled, per unseen step */
+  seen?: Record<number, string[]>;
 };
 export type WorkerOutput = {
-  kind: "file" | "view";
+  kind: "file" | "view" | "action";
   name: string;
   format: string;
   text: string;
@@ -28,9 +30,12 @@ export type WorkerOutput = {
   columns: string[];
   preview: Record<string, unknown>[];
   view?: unknown;
+  /** action outputs: the operation and the proposed calls */
+  op?: string;
+  calls?: { args: Record<string, unknown> }[];
 };
 export type WorkerReply =
-  | { id: number; ok: true; outputs: WorkerOutput[]; work: number; ms: number; snapshots?: unknown[]; offsets?: Record<string, number> }
+  | { id: number; ok: true; outputs: WorkerOutput[]; work: number; ms: number; snapshots?: unknown[]; offsets?: Record<string, number>; fresh?: Record<number, string[]> }
   | { id: number; ok: false; error: string; code?: string };
 
 parentPort?.on("message", (job: WorkerJob) => {
@@ -38,13 +43,15 @@ parentPort?.on("message", (job: WorkerJob) => {
     const inputs = loadInputs(job.recipe, job.files);
     const schemas = Object.fromEntries(Object.entries(inputs).map(([k, t]) => [k, schemaOf(profileTable(t))]));
     const plan = compileRecipe(job.recipe, schemas, { now: job.now });
-    const result = runPlan(plan, inputs, { instrument: job.instrument, now: job.now, workLimit: job.workLimit });
+    const result = runPlan(plan, inputs, { instrument: job.instrument, now: job.now, workLimit: job.workLimit, seen: job.seen });
     const outputs: WorkerOutput[] = result.outputs.map((o) =>
       o.kind === "file"
         ? { kind: "file", name: o.name, format: o.format, text: o.text, bytes: o.bytes, rows: o.table.rows.length, columns: o.table.columns, preview: o.table.rows.slice(0, 50) }
-        : { kind: "view", name: o.output.title ?? `${o.output.type} chart`, format: "view", text: "", bytes: 0, rows: o.table.rows.length, columns: o.table.columns, preview: o.table.rows.slice(0, 500), view: o.output },
+        : o.kind === "action"
+          ? { kind: "action", name: o.name, format: "action", text: o.text, bytes: 0, rows: o.calls.length, columns: o.table.columns, preview: o.table.rows.slice(0, 50), op: o.op, calls: o.calls.map((c) => ({ args: c.args })) }
+          : { kind: "view", name: o.output.title ?? `${o.output.type} chart`, format: "view", text: "", bytes: 0, rows: o.table.rows.length, columns: o.table.columns, preview: o.table.rows.slice(0, 500), view: o.output },
     );
-    const reply: WorkerReply = { id: job.id, ok: true, outputs, work: result.work, ms: result.ms, snapshots: result.snapshots, offsets: result.offsets };
+    const reply: WorkerReply = { id: job.id, ok: true, outputs, work: result.work, ms: result.ms, snapshots: result.snapshots, offsets: result.offsets, fresh: result.fresh };
     parentPort!.postMessage(reply);
   } catch (error) {
     const reply: WorkerReply = { id: job.id, ok: false, error: error instanceof Error ? error.message : String(error), code: (error as { code?: string }).code };

@@ -16,6 +16,17 @@ import type { Bus } from "./bus";
 import { modelStatus } from "./models";
 import type { Repo } from "./store/repo";
 import { lowerAndVerify } from "./verify";
+import { readFileName, readFileText } from "../core/contracts/connector";
+import { parseSchedule } from "../core/synth/schedule";
+import { lexicalNeeds } from "../core/synth/route";
+import type { ConnectorHub } from "./connectors/hub";
+
+/** Words that tie a request to a connected service's capability. */
+const FAMILY_WORDS: Record<string, RegExp> = {
+  "email.read": /\b(e-?mails?|inbox|mail|sender|unread)\b/,
+  "calendar.read": /\b(calendar|events?|meetings?|appointments?|tomorrow|today|busy)\b/,
+  "notify.local": /\b(notify|notification|alert|ping|tell me)\b/,
+};
 
 export class BuildError extends Error {
   constructor(
@@ -34,7 +45,38 @@ export class BuildService {
   constructor(
     private readonly repo: Repo,
     private readonly bus: Bus,
+    private readonly connectors?: ConnectorHub,
   ) {}
+
+  /**
+   * The connector reads a build may use: the ones the person attached, plus
+   * reads of any connected service whose capability the request names. Each
+   * is fetched now so drafts are tested on real rows; least privilege still
+   * holds because only the slots the winner reads become grants.
+   */
+  async connectorInputs(request: string, attached: string[] = []): Promise<{ name: string; format: Format; text: string; source: string }[]> {
+    if (!this.connectors) return [];
+    const ops = this.connectors.connectedOperations().filter((o) => o.kind === "read");
+    const words = new Set<string>(lexicalNeeds(request));
+    const lower = request.toLowerCase();
+    // The service or the thing it lists, named in the request ("helpdesk", "tickets").
+    const named = (opId: string) =>
+      opId
+        .split(".")
+        .map((t) => t.toLowerCase().replace(/ies$/, "y").replace(/s$/, ""))
+        .some((stem) => stem.length >= 3 && new RegExp(`\\b${stem.replace(/[^a-z0-9]/g, "")}`).test(lower));
+    const wanted = ops.filter((o) => attached.includes(o.id) || (o.provides ?? []).some((p) => words.has(p as never)) || (o.provides ?? []).some((p) => FAMILY_WORDS[p]?.test(lower)) || named(o.id));
+    const out: { name: string; format: Format; text: string; source: string }[] = [];
+    for (const op of wanted.slice(0, 6)) {
+      try {
+        const rows = await this.connectors.resolve(op.id).connector.read(op.id);
+        out.push({ name: readFileName(op), format: "json", text: readFileText(rows), source: op.id });
+      } catch {
+        /* an unreachable service is reported on the Connectors page */
+      }
+    }
+    return out;
+  }
 
   installedTools(): InstalledTool[] {
     return this.repo
@@ -69,7 +111,7 @@ export class BuildService {
     return [...EXEMPLARS, ...learned];
   }
 
-  async start(args: { request: string; fileIds: string[]; drafts?: number; examples?: Example[]; extendToolId?: string }): Promise<string> {
+  async start(args: { request: string; fileIds: string[]; drafts?: number; examples?: Example[]; extendToolId?: string; connectorReads?: string[] }): Promise<string> {
     const { status, transport } = await modelStatus();
     if (!transport) throw new BuildError(status.state === "offline" ? status.reason : "No model is available.", 503);
     let files = args.fileIds.map((id) => {
@@ -92,7 +134,10 @@ export class BuildService {
     };
     const controller = new AbortController();
     this.controllers.set(id, controller);
-    void runCrucible(args.request, files.map((f) => ({ name: f.name, format: f.format as Format, text: f.text })), {
+    const fromServices = await this.connectorInputs(args.request, args.connectorReads);
+    void runCrucible(args.request, [...files.map((f) => ({ name: f.name, format: f.format as Format, text: f.text })), ...fromServices], {
+      operations: this.connectors?.connectedOperations(),
+      enabled: this.connectors?.enabled(),
       transport,
       emit,
       drafts: args.drafts ?? 5,
@@ -146,7 +191,7 @@ export class BuildService {
    * Approve exactly what the review showed. The recipe and hash are re-derived
    * from the stored events; any grant not derivable from the recipe is refused.
    */
-  approve(buildId: string, args: { hash: string; scopes?: Record<string, Grant> }) {
+  approve(buildId: string, args: { hash: string; scopes?: Record<string, Grant>; schedule?: boolean }) {
     const build = this.repo.build(buildId);
     if (!build) throw new BuildError("Unknown build", 404);
     const events = this.repo.events(buildId);
@@ -159,11 +204,11 @@ export class BuildService {
     if (recipeHash(recipe, irHash) !== args.hash) throw new BuildError("The program no longer matches its hash.", 409);
     const files = build.fileIds.map((id) => this.repo.file(id)!).filter(Boolean);
     const slotFiles = Object.fromEntries(recipe.inputs.map((i) => [i.slot, files.find((f) => view.inputs.find((x) => x.slot === i.slot)?.name === f.name)?.name]));
-    const base = defaultGrants(recipe, slotFiles);
+    const base = defaultGrants(recipe, slotFiles, this.connectors?.list().flatMap((c) => c.operations) ?? []);
     // The person may narrow a read grant's scope (any file -> this exact file,
     // or a watched folder). Nothing can be widened or added.
     const grants = base.map((g) => {
-      if (g.kind !== "read") return g;
+      if (g.kind !== "read" || g.scope === "connector") return g;
       const scoped = args.scopes?.[g.slot];
       if (!scoped) return g;
       if (scoped.kind !== "read" || scoped.slot !== g.slot) throw new BuildError("That permission doesn't belong to this tool.");
@@ -199,6 +244,9 @@ export class BuildService {
     append({ t: "approved", hash: args.hash, grants: grants.map(grantKey) });
     append({ t: "installed", toolId: tool.id, version: version.version, name: tool.name });
     this.repo.updateBuild(buildId, { toolId: tool.id, version: version.version, outcome: "installed" });
+    // A schedule the request asked for runs only if the person kept it on.
+    const proposed = parseSchedule(build.request);
+    if (proposed && args.schedule !== false) this.repo.setSchedule(tool.id, { kind: "interval", minutes: proposed.everyMinutes });
     this.bus.publish({ t: "tools.changed", reason: "installed", toolId: tool.id });
     return { tool, version };
   }

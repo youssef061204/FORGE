@@ -23,12 +23,14 @@ Steps:
 {"op":"match","column":"col","pattern":"REGEX"}  keep rows matching; named groups (?<name>...) become columns
 {"op":"limit","n":10}
 {"op":"union","with":"other_input"}  stack rows
+{"op":"unseen","by":["id"]}  keep only rows this tool has not handled in an earlier run (for "new", "not told yet", "once per item")
 
 Outputs:
 {"kind":"file","name":"out.csv","format":"csv","columns":["a","b"]}  formats: csv, tsv, json, text; "columns" is optional
   JSON "shape": omit it for a list of row objects; "row" for one object; {"map":{"key":"col","value":"col"}} for an object of key to value; {"values":"col"} for a list of one column.
   A text file writes one value per line: give "shape":{"values":"col"}.
 {"kind":"view","type":"bar","x":"col","y":"col"}  types: bar, line, table, stat
+{"kind":"action","op":"service.operation","args":{"name":EXPR}}  asks a connected service to act once per row of the table (only operations listed under Actions)
 
 EXPR: column names, nested.fields, \`odd name\`, 'text', numbers, true, false, + - * / %, == != < <= > >=, and, or, not, x in ['a','b'].
 Functions: num text bool lower upper trim title len contains icontains starts_with ends_with replace regex_replace left right slice split split_part join concat coalesce if is_null is_empty is_number round floor ceil abs least greatest date year month day month_key weekday days_between add_days matches extract.
@@ -41,6 +43,8 @@ Rules:
 - Use only the columns listed for each input. Never invent data.
 - The first rows are only a sample: never filter or sort by row position or line number unless the request asks for it.
 - After a match step, refer to a named group by its plain name, e.g. (?<task>.*) becomes the column task.
+- An input named like service.operation.json holds rows read from that connected service.
+- To notify, create, update or draft something, use an action output; a file is not a notification.
 - Reply with the recipe JSON only.`;
 
 function kindLabel(kind: string, storage: string) {
@@ -86,12 +90,15 @@ export type DraftContext = {
   exemplars: string[];
   base?: Recipe;
   examples?: string[];
+  actions?: { op: string; required: string[]; properties: string[]; description: string }[];
 };
 
 /** The shared prefix: identical for every draft of a build. */
 export function draftPrompt(ctx: DraftContext): string {
   const parts = [`Examples of good recipes:\n\n${ctx.exemplars.join("\n\n")}`];
   parts.push(`Now the real task.\nInputs:\n${ctx.inputs.map((i) => describeInput(i.slot, i.name, i.format, i.profile, i.sample)).join("\n")}`);
+  if (ctx.actions?.length)
+    parts.push(`Actions (connected services this tool may ask to act):\n${ctx.actions.map((a) => `- ${a.op}: ${a.description}. args: ${a.properties.map((p) => (a.required.includes(p) ? p : `${p} (optional)`)).join(", ")}`).join("\n")}`);
   if (ctx.base) parts.push(`The current tool's recipe, to be changed as requested:\n${JSON.stringify(ctx.base)}`);
   if (ctx.examples?.length) parts.push(`The result must reproduce these confirmed examples exactly:\n${ctx.examples.join("\n")}`);
   parts.push(`Request: ${ctx.request}\nRecipe:`);

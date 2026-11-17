@@ -6,9 +6,38 @@
  */
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
-type Counter = { loopback: number; blocked: number; external: 0 };
+type Counter = { loopback: number; blocked: number; external: number; byConnector: Record<string, number> };
 const state = globalThis as typeof globalThis & { __forgeEgress?: Counter };
-const counter: Counter = (state.__forgeEgress ??= { loopback: 0, blocked: 0, external: 0 });
+const counter: Counter = (state.__forgeEgress ??= { loopback: 0, blocked: 0, external: 0, byConnector: {} });
+counter.byConnector ??= {};
+
+/** Hosts each enabled connector declared. Only the person enabling a connector adds to this. */
+const allowed = ((globalThis as typeof globalThis & { __forgeEgressAllow?: Map<string, Set<string>> }).__forgeEgressAllow ??= new Map());
+
+export function allowConnectorHosts(connectorId: string, hosts: string[]) {
+  allowed.set(connectorId, new Set(hosts.map((h) => h.toLowerCase())));
+}
+export function revokeConnectorHosts(connectorId: string) {
+  allowed.delete(connectorId);
+}
+
+/**
+ * A connector's own request: HTTPS to a host that connector declared and the
+ * person enabled. Generated recipes can never reach this; only the broker's
+ * connector calls do. Redirects are refused so a host can't bounce elsewhere.
+ */
+export async function connectorFetch(connectorId: string, url: string | URL, init?: RequestInit): Promise<Response> {
+  const u = new URL(url);
+  if (isLoopbackUrl(u)) return egressFetch(u, init);
+  const hosts = allowed.get(connectorId);
+  if (u.protocol !== "https:" || !hosts?.has(u.hostname.toLowerCase())) {
+    counter.blocked++;
+    throw new EgressBlocked(u.host);
+  }
+  counter.external++;
+  counter.byConnector[connectorId] = (counter.byConnector[connectorId] ?? 0) + 1;
+  return fetch(u, { ...init, redirect: "error" });
+}
 
 export class EgressBlocked extends Error {
   constructor(host: string) {
@@ -41,5 +70,5 @@ export async function egressFetch(url: string | URL, init?: RequestInit): Promis
 }
 
 export function egressStats(): Readonly<Counter> {
-  return { ...counter };
+  return { ...counter, byConnector: { ...counter.byConnector } };
 }
