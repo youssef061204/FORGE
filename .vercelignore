@@ -1,0 +1,17 @@
+node_modules
+.next
+.next-showcase
+.venv-ml
+artifacts
+data
+data-local-inference
+.forge
+.forge-build
+test-results
+playwright-report
+__pycache__
+*.tsbuildinfo
+.env*
+evaluation/core-holdout-2026-11-12/missions.sealed.jsonl
+evaluation/core-holdout-2026-11-12/recorded-solutions.sealed.jsonl
+evaluation/results/*/tapes
