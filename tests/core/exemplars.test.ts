@@ -16,6 +16,8 @@ function corpusRequests(): { id: string; text: string }[] {
       const v = JSON.parse(readFileSync(`evaluation/validation/${f}`, "utf8"));
       for (const c of v.cases ?? []) out.push({ id: `val:${c.id}`, text: c.request });
     }
+  // Test set 2 (held out) as well.
+  if (existsSync("evaluation/test2/missions.json")) for (const c of JSON.parse(readFileSync("evaluation/test2/missions.json", "utf8")).cases) out.push({ id: `t2:${c.id}`, text: c.request });
   return out;
 }
 
@@ -36,13 +38,13 @@ describe("exemplar memory", () => {
     const schemas = Object.fromEntries(Object.entries(tables).map(([k, t]) => [k, schemaOf(profileTable(t))]));
     const plan = compileRecipe(recipeSchema.parse(ex.recipe), schemas);
     const result = runPlan(plan, tables);
-    const file = result.outputs.find((o) => o.kind === "file");
-    expect(file && file.kind === "file" && file.text).toBe(ex.expect);
+    const file = result.outputs.find((o) => o.kind === "file" || o.kind === "action");
+    expect(file && "text" in file ? file.text : undefined).toBe(ex.expect);
   });
 
   it("covers every step operation", () => {
     const ops = new Set(EXEMPLARS.flatMap((e) => e.recipe.steps.map((s) => s.op)));
-    for (const op of ["filter", "derive", "select", "drop", "rename", "sort", "dedupe", "summarize", "join", "unnest", "lines", "match", "limit", "union"])
+    for (const op of ["filter", "derive", "select", "drop", "rename", "sort", "dedupe", "summarize", "join", "unnest", "lines", "match", "limit", "union", "unseen"])
       expect(ops, op).toContain(op);
   });
 

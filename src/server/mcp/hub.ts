@@ -76,7 +76,8 @@ export class McpHub {
       if (s.tools.has(name)) continue;
       const v = repo.version(t.id, t.currentVersion!)!;
       const shape: Record<string, z.ZodTypeAny> = {};
-      for (const i of v.recipe.inputs)
+      // Connector-fed slots are read by the broker; the assistant supplies only files.
+      for (const i of v.recipe.inputs.filter((x) => !x.source))
         shape[i.slot] = z.string().describe(`The ${i.slot} file: a workspace file name or id, or the file's contents inline (CSV, TSV, JSON or text).`);
       shape.idempotency_key = z.string().max(200).optional().describe("Repeat calls with the same key never write twice.");
       const reg = s.server.registerTool(
@@ -85,11 +86,16 @@ export class McpHub {
           title: t.name,
           description: `${t.description}\n\nSteps:\n${v.english.map((l, k) => `${k + 1}. ${l}`).join("\n")}\n\nPermissions: ${v.passport.can.map((c) => c.text).join("; ")}.`,
           inputSchema: shape,
-          annotations: { readOnlyHint: false, openWorldHint: false, destructiveHint: false, idempotentHint: true },
+          annotations: {
+            readOnlyHint: false,
+            openWorldHint: v.grants.some((g) => g.kind === "call" || (g.kind === "read" && g.scope === "connector")),
+            destructiveHint: v.grants.some((g) => g.kind === "call" && g.sideEffect === "irreversible"),
+            idempotentHint: true,
+          },
         },
         async (args: Record<string, unknown>) => {
           const files = repo.files(200);
-          const inputs = v.recipe.inputs.map((i) => {
+          const inputs = v.recipe.inputs.filter((i) => !i.source).map((i) => {
             const given = String(args[i.slot] ?? "");
             const byRef = files.find((f) => f.id === given || f.name === given);
             if (byRef) return { slot: i.slot, fileId: byRef.id };
@@ -98,6 +104,7 @@ export class McpHub {
           try {
             const out = await broker.run(t.id, inputs, { eventKey: args.idempotency_key ? `mcp:${String(args.idempotency_key)}` : undefined, trigger: "mcp" });
             const parts = [`${out.run.summary}${out.deduplicated ? " (already handled; nothing new was written)" : ""}`];
+            for (const c of out.calls) parts.push(`${c.op}: ${c.status} (${c.detail})`);
             for (const a of out.artifacts) parts.push(`${a.name} (${a.bytes} bytes): ${BASE()}/api/artifacts/${a.id}\n${a.text.slice(0, 4000)}${a.text.length > 4000 ? "\n…" : ""}`);
             return { content: [{ type: "text" as const, text: parts.join("\n\n") }], isError: out.run.status !== "done" };
           } catch (error) {

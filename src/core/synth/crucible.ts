@@ -26,6 +26,7 @@ import { alignShapes } from "./align";
 import { DRAFT_SYSTEM, INTENT_SCHEMA, OUTPUT_SHAPES, type OutputShape, INTENT_SYSTEM, draftPrompt, exemplarBlock, intentPrompt, repairPrompt, type DraftContext } from "./prompt";
 import { decideRoute, findExtendTarget, requestKey } from "./route";
 import { recipeJsonSchema } from "../recipe/schema";
+import { isPlainName, parseExpr, printName, quoteText } from "../recipe/expr";
 import { actionSpec, type ConnectorOperation } from "../contracts/connector";
 import { firstError } from "../contracts/json-schema";
 import { parseSchedule, type Schedule } from "./schedule";
@@ -102,6 +103,27 @@ export type CrucibleResult = {
 };
 
 const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
+
+const ONCE_WORDS = /\b(once|new|newly|haven'?t|have not|not yet|already|again|unseen|first time|each time|whenever)\b/i;
+
+/** "Plant {name} is dry" -> concat('Plant ', name, ' is dry'); valid expressions are left alone. */
+export function textTemplate(source: string): string {
+  try {
+    parseExpr(source);
+    return source;
+  } catch {
+    const parts: string[] = [];
+    let rest = source;
+    for (const m of source.matchAll(/\{\s*([^{}]*?)\s*\}/g)) {
+      const at = rest.indexOf(m[0]);
+      if (at > 0) parts.push(quoteText(rest.slice(0, at)));
+      if (m[1]) parts.push(isPlainName(m[1]) ? m[1] : printName(m[1]));
+      rest = rest.slice(at + m[0].length);
+    }
+    if (rest) parts.push(quoteText(rest));
+    return parts.length === 1 ? parts[0] : `concat(${parts.join(", ")})`;
+  }
+}
 
 export function slotName(fileName: string, taken: Set<string>): string {
   let base = fileName.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
@@ -216,7 +238,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
 
   // ---- intent ------------------------------------------------------------
   const intentStarted = clock();
-  let intent = { title: request.split(/[.!?]/)[0].slice(0, 48), restatement: request, outputs: [] as string[], needs: [] as CapabilityId[], feasible: true, missing: "" };
+  let intent = { title: request.split(/[.!?]/)[0].slice(0, 48), restatement: request, outputs: [] as string[], needs: [] as CapabilityId[], feasible: true, missing: "", question: "" };
   const intentShapes: Record<string, OutputShape> = {};
   try {
     modelCalls++;
@@ -244,6 +266,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
       needs: Array.isArray(parsed.needs) ? (parsed.needs.filter((n) => typeof n === "string") as CapabilityId[]) : [],
       feasible: parsed.feasible !== false,
       missing: typeof parsed.missing === "string" ? parsed.missing : "",
+      question: typeof (parsed as { question?: unknown }).question === "string" ? ((parsed as { question: string }).question.trim().slice(0, 200)) : "",
     };
   } catch (error) {
     if (error instanceof AbortedError || options.signal?.aborted) return end("cancelled");
@@ -260,6 +283,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     files: files.length || (extend ? 1 : 0),
     enabled: options.enabled,
     extend,
+    question: intent.question,
   });
   emit({ t: "route.decided", route: decision.route, reason: decision.reason, missing: decision.missing, toolId: decision.toolId, question: decision.question });
   if (decision.route === "CONNECT") return end("connect", { route: "CONNECT", intent, reason: decision.reason });
@@ -351,6 +375,29 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
       return false;
     }
     c.recipe = parsed.recipe;
+    // Only FORGE binds a slot to a service; a connector read is a plain list of rows.
+    for (const i of c.recipe.inputs) {
+      delete i.source;
+      if (files.find((f) => f.slot === i.slot)?.source) delete i.path;
+    }
+    // Host repair: an action argument written as prose or a {column} template
+    // becomes the equivalent concat(); the English and every check see the result.
+    for (const o of c.recipe.outputs) if (o.kind === "action") for (const [k, v] of Object.entries(o.args)) o.args[k] = textTemplate(v);
+    // Host repair: a trailing derive that spells out an operation ("op"/"action"/"args"
+    // columns) is the model restating its action output; the output already says it.
+    while (c.recipe.outputs.some((o) => o.kind === "action")) {
+      const last = c.recipe.steps.at(-1);
+      if (last?.op === "derive" && Object.keys(last.set).some((k) => /^(op|action|operation|service|args)$/i.test(k))) c.recipe.steps.pop();
+      else break;
+    }
+    // Least privilege: a tool that acts on a service writes no file the request didn't name.
+    if (c.recipe.outputs.some((o) => o.kind === "action")) {
+      const named = new Set([...request.matchAll(/[\w][\w.-]*\.(?:csv|tsv|json|txt|text|md|log)\b/gi)].map((m) => m[0].toLowerCase()));
+      const kept = c.recipe.outputs.filter((o) => o.kind !== "file" || named.has(o.name.toLowerCase()));
+      if (kept.length) c.recipe.outputs = kept;
+    }
+    // "unseen" means act on each item once; without such wording it is dropped.
+    if (!ONCE_WORDS.test(request)) c.recipe.steps = c.recipe.steps.filter((s) => s.op !== "unseen");
     emit({ t: "candidate.parsed", id: c.id, recipe: parsed.recipe, english: englishRecipe(parsed.recipe, (s) => tables[s]?.columns ?? []).map((l) => l.text) });
     let inputs: Inputs;
     try {
@@ -417,6 +464,19 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
         const op = writeOps.find((w) => w.id === o.op);
         const bad = op ? o.calls.map((call) => firstError(op.inputSchema, call.args)).find((x) => x) : undefined;
         props.push({ name: `Calls to ${o.op} are well formed`, passed: !bad, fatal: true, detail: bad ? `a call has ${bad}` : `${o.calls.length} calls on your data`, hint: bad ? `every call must give ${op!.inputSchema.required ? (op!.inputSchema.required as string[]).join(", ") : "its arguments"} as text` : undefined });
+        // A record is chosen by data: an id argument that is a fixed value picks no real row.
+        const spec = recipe.outputs.find((x) => x.kind === "action" && x.op === o.op) as Extract<typeof recipe.outputs[number], { kind: "action" }> | undefined;
+        const fixedId = spec && Object.entries(spec.args).find(([k, v]) => /^(id|\w+_id|key|uid)$/i.test(k) && (() => {
+          try {
+            return parseExpr(v).k === "lit";
+          } catch {
+            return false;
+          }
+        })());
+        if (fixedId) props.push({ name: `Calls to ${o.op} pick records from the data`, passed: false, fatal: true, detail: `"${fixedId[0]}" is the fixed value ${fixedId[1]}`, hint: `set "${fixedId[0]}" to the column that holds each record's id, for example "${fixedId[0]}": "id"` });
+        // Identical calls mean the draft ignored its rows.
+        if (o.calls.length > 1 && new Set(o.calls.map((x) => JSON.stringify(x.args))).size === 1)
+          props.push({ name: `Calls to ${o.op} use each row`, passed: false, fatal: true, detail: `all ${o.calls.length} calls are identical`, hint: "build each argument from the row's own columns, for example concat('Flight ', code)" });
       }
     } catch {
       /* runtime errors are reported by the run itself */
@@ -470,6 +530,12 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     for (const o of r.outputs)
       if (o.kind === "view")
         outputs.push({ name: `view:${o.output.type}`, format: "view", bytes: 0, text: JSON.stringify(o.output), table: previewTable(o.table, 200, o.table.lin) });
+      else if (o.kind === "action") {
+        // Proposed calls, one row each: shown before approval, made only by the broker after it.
+        const cols = [...new Set(o.calls.flatMap((x) => Object.keys(x.args)))];
+        const lin = o.calls.map((x) => x.lineage ?? []);
+        outputs.push({ name: o.name, format: "action", bytes: 0, text: o.text.slice(0, 65536), table: previewTable({ columns: cols, rows: o.calls.map((x) => x.args) }, 200, lin) });
+      }
     emit({
       t: "preview.ready",
       candidate: c.id,

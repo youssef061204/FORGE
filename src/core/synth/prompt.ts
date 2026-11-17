@@ -30,7 +30,7 @@ Outputs:
   JSON "shape": omit it for a list of row objects; "row" for one object; {"map":{"key":"col","value":"col"}} for an object of key to value; {"values":"col"} for a list of one column.
   A text file writes one value per line: give "shape":{"values":"col"}.
 {"kind":"view","type":"bar","x":"col","y":"col"}  types: bar, line, table, stat
-{"kind":"action","op":"service.operation","args":{"name":EXPR}}  asks a connected service to act once per row of the table (only operations listed under Actions)
+{"kind":"action","op":"notify.send","args":{"text":"concat('Low: ', name)"}}  asks a connected service to act once per row of the final table; "op" must be one listed under Actions, and each arg is an EXPR
 
 EXPR: column names, nested.fields, \`odd name\`, 'text', numbers, true, false, + - * / %, == != < <= > >=, and, or, not, x in ['a','b'].
 Functions: num text bool lower upper trim title len contains icontains starts_with ends_with replace regex_replace left right slice split split_part join concat coalesce if is_null is_empty is_number round floor ceil abs least greatest date year month day month_key weekday days_between add_days matches extract.
@@ -44,7 +44,8 @@ Rules:
 - The first rows are only a sample: never filter or sort by row position or line number unless the request asks for it.
 - After a match step, refer to a named group by its plain name, e.g. (?<task>.*) becomes the column task.
 - An input named like service.operation.json holds rows read from that connected service.
-- To notify, create, update or draft something, use an action output; a file is not a notification.
+- To notify, create, update or draft something, use an action output; a file is not a notification. Never put an operation in a derive step.
+- Use unseen only when the request asks to act on each item once or only on new items.
 - Reply with the recipe JSON only.`;
 
 function kindLabel(kind: string, storage: string) {
@@ -122,7 +123,8 @@ Only list email.send, calendar.create, web.fetch, chat.post, sms.send, sheet.wri
 - "lines of text": a text file with one value per line
 - "chart": a chart or table shown on screen
 "feasible" is false only for things no data recipe can do, such as generating images or predicting the future.
-"missing" names essential information that is absent (for example which file to use); otherwise it is an empty string.`;
+"missing" names essential information that is absent (for example which file to use); otherwise it is an empty string.
+"question" is one short question to ask the user when the request depends on a judgment the words and files don't settle (for example what counts as "important" or "old"), offering the likely readings; otherwise an empty string.`;
 
 export function intentPrompt(request: string, files: { slot: string; name: string; columns: string[] }[], tools: { name: string; description: string }[]): string {
   const f = files.length ? files.map((x) => `- ${x.name} (columns: ${x.columns.slice(0, 20).join(", ")})`).join("\n") : "(no files attached)";
@@ -150,7 +152,8 @@ export const INTENT_SCHEMA = {
     needs: { type: "array", items: { enum: CAPABILITY_IDS } },
     feasible: { type: "boolean" },
     missing: { type: "string" },
+    question: { type: "string" },
   },
-  required: ["title", "restatement", "outputs", "needs", "feasible", "missing"],
+  required: ["title", "restatement", "outputs", "needs", "feasible", "missing", "question"],
   additionalProperties: false,
 };

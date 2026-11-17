@@ -187,6 +187,7 @@ export function recipeJsonSchema(slots?: string[], actions?: string[]): Record<s
       },
       outputs: {
         type: "array",
+        minItems: 1,
         items: {
           anyOf: [
             {

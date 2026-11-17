@@ -1,4 +1,5 @@
 "use client";
+import { Notifier } from "./notifier";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -35,6 +36,7 @@ export function useStatus(initialMode: "local" | "showcase") {
 const NAV = [
   { href: "/", label: "Forge" },
   { href: "/tools", label: "Toolbox" },
+  { href: "/connectors", label: "Connectors" },
   { href: "/assistants", label: "Assistants" },
   { href: "/safety", label: "Safety Lab" },
   { href: "/scorecard", label: "Scorecard" },
@@ -64,6 +66,7 @@ export function Shell({ children, mode }: { children: React.ReactNode; mode: "lo
   return (
     <div className="relative z-10 flex min-h-dvh flex-col">
       <Palette />
+      <Notifier showcase={mode === "showcase"} />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-ash focus:px-3 focus:py-2">
         Skip to content
       </a>
