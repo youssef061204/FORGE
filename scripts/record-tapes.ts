@@ -47,7 +47,9 @@ async function main() {
       const emit = (body: BuildEventBody) => events.push({ buildId: `tape-${name}`, seq: seq++, atMs: Date.now() - t0, ...body } as BuildEvent);
       const recordedAt = new Date().toISOString();
       const provenance = t.provenance === "live" ? "recorded" : "scripted";
-      const result = await runCrucible(r.text, [{ name: s.file.name, format: s.file.format, text: s.file.text }], {
+      const result = await runCrucible(r.text, [{ name: s.file.name, format: s.file.format, text: s.file.text, source: s.file.source }], {
+        operations: s.operations,
+        enabled: s.operations ? Object.fromEntries(s.operations.flatMap((o) => o.provides ?? []).map((p) => [p, true])) : undefined,
         transport: t,
         emit,
         drafts: 5,

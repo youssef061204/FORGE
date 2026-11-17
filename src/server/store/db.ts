@@ -55,7 +55,8 @@ const MIGRATIONS: string[] = [
 ];
 
 export function forgeHome(): string {
-  return resolve(process.env.FORGE_HOME ?? join(process.cwd(), ".forge"));
+  // On a hosted showcase (read-only filesystem) the scratch store lives in /tmp.
+  return resolve(process.env.FORGE_HOME ?? (process.env.VERCEL ? "/tmp/forge" : join(process.cwd(), ".forge")));
 }
 
 export function openDatabase(path = join(forgeHome(), "forge.db")): DB {

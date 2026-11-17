@@ -52,5 +52,8 @@
   },
   "bin": {
     "forge": "bin/forge.mjs"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }

@@ -3,14 +3,37 @@
  * visitor, test and tape sees exactly the same rows. No real people or firms.
  */
 import { rng } from "../core/verify/variants";
+import type { ConnectorOperation } from "../core/contracts/connector";
 
 export type Sample = {
   id: string;
   title: string;
   blurb: string;
-  file: { name: string; format: "csv" | "json" | "text"; text: string };
+  file: { name: string; format: "csv" | "json" | "text"; text: string; source?: string };
   requests: { text: string; level: 1 | 2 | 3 }[];
+  /** Connected operations the sample offers (a synthetic mailbox, notifications). */
+  operations?: ConnectorOperation[];
 };
+
+const S = (props: Record<string, unknown>, required: string[]) => ({ type: "object", properties: props, required, additionalProperties: false });
+export const SAMPLE_OPERATIONS: ConnectorOperation[] = [
+  { id: "mail.messages", kind: "read", permission: "mail.read", description: "List messages in the inbox (id, from, from_name, subject, date, unread, body)", inputSchema: { type: "object", properties: {} }, sideEffect: "none", provides: ["email.read"] },
+  { id: "notify.send", kind: "write", permission: "notify.send", description: "Show a notification with a title and text", inputSchema: S({ title: { type: "string" }, text: { type: "string" } }, ["text"]), sideEffect: "reversible", provides: ["notify.local"] },
+  { id: "mail.draft", kind: "write", permission: "mail.draft", description: "Save a draft email (to, subject, body); it is not sent", inputSchema: S({ to: { type: "string" }, subject: { type: "string" }, body: { type: "string" } }, ["to", "subject", "body"]), sideEffect: "reversible", provides: ["email.draft"] },
+];
+
+function inbox() {
+  const r = rng(909);
+  const people: [string, string, boolean][] = [["Mara Quill", "mara@northwind.test", true], ["Theo Park", "theo@lumen.test", true], ["Ines Duarte", "ines@harbor.test", true], ["Billing", "billing@cloudco.test", false], ["Newsletter", "news@weekly.test", false], ["Sam Okafor", "sam@team.test", false]];
+  const subjects = ["Question about my order", "URGENT: invoice overdue", "Can we move Thursday?", "Your receipt", "This week in tools", "Re: project plan", "Urgent - login not working", "Thanks for the quick fix"];
+  const rows = [];
+  for (let i = 0; i < 18; i++) {
+    const [name, email, customer] = people[Math.floor(r() * people.length)];
+    const subject = subjects[Math.floor(r() * subjects.length)];
+    rows.push({ id: `msg-${100 + i}`, from: email, from_name: name, customer, subject, date: `2026-11-${pad(1 + Math.floor(r() * 16))}T${pad(8 + Math.floor(r() * 10))}:${pad(Math.floor(r() * 60))}:00Z`, unread: r() < 0.45, body: subject.toLowerCase().includes("urgent") ? "Please look at this today." : "Hi, a quick note." });
+  }
+  return JSON.stringify(rows, null, 2) + "\n";
+}
 
 const pick = <T,>(r: () => number, xs: T[]) => xs[Math.floor(r() * xs.length)];
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -134,6 +157,18 @@ function survey() {
 }
 
 export const SAMPLES: Sample[] = [
+  {
+    id: "inbox",
+    title: "An inbox",
+    blurb: "18 synthetic emails from a connected mailbox, with notifications and drafts available. Nothing is ever sent.",
+    file: { name: "mail-messages.json", format: "json", text: inbox(), source: "mail.messages" },
+    operations: SAMPLE_OPERATIONS,
+    requests: [
+      { level: 1, text: "Notify me about every unread email with urgent in the subject, showing the subject." },
+      { level: 2, text: "Draft a reply to each unread email from a customer, subject 'Re: ' plus theirs, saying we will answer within a day." },
+      { level: 3, text: "How many emails did each sender send? Save senders.csv with from and count, most first." },
+    ],
+  },
   {
     id: "orders",
     title: "Shop orders",
