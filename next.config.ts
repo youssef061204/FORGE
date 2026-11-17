@@ -22,8 +22,11 @@ const csp = [
 const config: NextConfig = {
   poweredByHeader: false,
   // The showcase build goes to its own folder so it never clobbers a local build.
-  distDir: process.env.FORGE_MODE === "showcase" ? ".next-showcase" : ".next",
+  // (On Vercel the build always uses .next.)
+  distDir: process.env.FORGE_MODE === "showcase" && !process.env.VERCEL ? ".next-showcase" : ".next",
   serverExternalPackages: ["typescript", "esbuild"],
+  // The Scorecard reads committed result files at request time.
+  outputFileTracingIncludes: { "/scorecard/**": ["./evaluation/results/**/*.json"], "/api/**": ["./evaluation/results/**/*.json", "./public/tapes/**"] },
   async headers() {
     return [
       {

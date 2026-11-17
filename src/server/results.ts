@@ -36,7 +36,7 @@ export function runs(): RunFile[] {
   if (!existsSync(ROOT)) return [];
   const out: RunFile[] = [];
   for (const dir of readdirSync(ROOT).sort()) {
-    for (const corpus of ["dev", "validation", "holdout"]) {
+    for (const corpus of ["dev", "validation", "holdout", "test2"]) {
       const p = join(ROOT, dir, `${corpus}.json`);
       if (!existsSync(p)) continue;
       const data = JSON.parse(readFileSync(p, "utf8"));

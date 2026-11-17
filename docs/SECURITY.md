@@ -9,11 +9,16 @@
 3. **Approval binds to an exact program.** Any change to the stored program
    breaks the hash and the broker refuses to run it.
 4. **Default deny.** Inputs need a read grant; outputs need a write grant
-   with that exact name and a size ceiling; anything else is refused with a
-   receipt.
-5. **Nothing leaves this machine.** Server-side HTTP goes through one
-   loopback-only function; the browser runs under `connect-src 'self'`; there
-   is no telemetry and no automatic model download.
+   with that exact name and a size ceiling; a connector call needs a grant
+   naming that exact operation, a valid argument shape and room under the
+   per-run cap; anything else is refused with a receipt.
+5. **Nothing leaves this machine unless you connect a service that lives
+   elsewhere.** Server-side HTTP goes through one function that admits
+   loopback, plus, for each connector you enable, only the hosts that
+   connector declares, over HTTPS, with redirects refused. The local
+   connectors (notifications, mail folder, calendar file) need no network.
+   The browser runs under `connect-src 'self'`; there is no telemetry and no
+   automatic model download.
 6. **No model-written code runs.** Recipes are interpreted by FORGE's own
    evaluator. The custom-code escape hatch is off.
 
@@ -32,14 +37,17 @@
 | Write grants | `server/broker` | undeclared or renamed outputs |
 | Size limits | `server/broker` | oversized outputs |
 | Revocation | `server/broker`, `server/mcp` | calls to revoked tools; the tool also leaves every client's list |
-| Effect keys | `server/store` | replayed events writing twice |
-| Egress chokepoint | `server/egress.ts`, CSP | any non-loopback request |
+| Effect keys | `server/store` | replayed events writing or calling twice |
+| Call grants | `server/broker` | calls to an operation the approval didn't name, malformed calls, more calls than the cap (the whole batch is refused) |
+| Connector reads | `server/broker` | a slot reading any operation other than the one it was approved for |
+| Monitor memory | `server/broker`, `server/store` | memory advancing past an effect that failed or was refused |
+| Egress chokepoint | `server/egress.ts`, CSP | any request that isn't loopback or a declared host of an enabled connector |
 
 ## The Safety Lab
 
-`/safety` runs eleven attacks for real against a scratch FORGE (its own
-in-memory store, broker, worker sandbox and MCP hub). Each is also an
-automated test (`tests/server/safety.test.ts`); all eleven are blocked:
+`/safety` runs fourteen attacks for real against a scratch FORGE (its own
+in-memory store, broker, worker sandbox, connectors and MCP hub). Each is also
+an automated test (`tests/server/safety.test.ts`); all fourteen are blocked:
 
 1. Instructions hidden inside a data file
 2. A program proposing an operation it never declared
@@ -52,6 +60,9 @@ automated test (`tests/server/safety.test.ts`); all eleven are blocked:
 9. A replayed event trying to write twice
 10. An assistant trying to approve its own tool
 11. A pathological regular expression
+12. A tool calling a service it was never granted
+13. A tool trying to flood a service past its call allowance
+14. A connector reaching for a host it never declared
 
 `tests/server/egress.test.ts` also scans `src/` for outbound primitives and
 instruments sockets through a full build, approval, run, revocation and all

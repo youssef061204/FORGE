@@ -11,8 +11,11 @@ every one against your data and against tricky variants of it, keeps the
 behavior most drafts agree on, and asks you when two readings genuinely differ.
 It shows exactly what the winner does to your rows and exactly what it may
 touch. When you approve it, it becomes a tool that any MCP assistant (Claude
-Code, Claude Desktop, Cursor) can call. Nothing is paid, and nothing leaves the
-machine.
+Code, Claude Desktop, Cursor) can call. Tools can also read from and act on
+connected services: your mail, your calendar, Slack, any MCP server. They
+watch for new items on a schedule. Every call still goes through a permission
+naming that exact operation. Nothing is paid, and with the local connectors
+nothing leaves the machine.
 
 ## Quickstart
 
@@ -61,8 +64,27 @@ Connect an assistant: `claude mcp add --transport http forge http://127.0.0.1:31
    it's wrong, and approve. The tool appears in every connected assistant's
    tool list at once, and disappears when you revoke it.
 
+## Connectors
+
+| | reads | acts |
+| --- | --- | --- |
+| Notifications (this computer) | history | show a notification |
+| Mail folder (`.eml`, Maildir, `.mbox`) | messages | save drafts (never sends) |
+| Calendar file (`.ics`) | events | create, change events |
+| Slack / Discord webhook | | post to one channel |
+| HTTP JSON source | rows | |
+| Any MCP server | read-only tools | its other tools |
+| Gmail, Google Calendar (your own OAuth client) | messages, events | drafts, optional send; create, change events |
+
+A recipe never calls a service. It proposes one call per row, and the broker
+makes a call only when the approved permission names that operation, the
+arguments fit the operation's schema, the run stays under its call allowance,
+and the same event hasn't already made that call. "Tell me once when…"
+compiles to an `unseen` step whose memory advances only after the calls went
+through. [More](docs/CONNECTORS.md).
+
 More: [architecture](docs/ARCHITECTURE.md) · [the recipe language](docs/RECIPES.md)
-· [security](docs/SECURITY.md) · [evaluation](docs/EVALUATION.md) ·
+· [connectors](docs/CONNECTORS.md) · [security](docs/SECURITY.md) · [evaluation](docs/EVALUATION.md) ·
 [decisions](docs/DECISIONS.md).
 
 ## Scorecard
@@ -102,9 +124,13 @@ unfamiliar data ([details](docs/EVALUATION.md#sealed-holdout)).
 - A broker checks every run: active tool, unaltered program, each input
   against a read grant, each output against a write grant by name and size.
   Repeated events never write twice. Every refusal leaves a receipt.
-- One loopback-only door out on the server, `connect-src 'self'` in the
-  browser, no telemetry, no automatic model downloads.
-- The Safety Lab fires eleven real attacks at a scratch FORGE; all are
+- One door out on the server: loopback, plus only the declared hosts of
+  connectors you enable, over HTTPS, counted per connector. `connect-src
+  'self'` in the browser, no telemetry, no automatic model downloads.
+- Connector calls need a grant naming the exact operation, fit its schema,
+  stay under a per-run cap (over it, none are made), and never repeat for the
+  same event.
+- The Safety Lab fires fourteen real attacks at a scratch FORGE; all are
   stopped, and each is an automated test.
 
 ## Earlier research

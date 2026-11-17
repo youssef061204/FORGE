@@ -91,6 +91,8 @@ export default function Scorecard() {
   const dev = latest("dev");
   const val = latest("validation");
   const holdout = latest("holdout");
+  const t2 = latest("test2-product");
+  const t2base = latest("test2-files");
   const legacy = legacyBaseline();
   const all = runs().filter((r) => !r.summary.dirty);
   const failures = val ? val.results.filter((r) => r.status !== "passed") : [];
@@ -103,8 +105,27 @@ export default function Scorecard() {
           Every number here is read from a committed result file under evaluation/results and comes with the command that reproduces it. The validation set was frozen by hash before its first run and is never used for prompts, examples or tuning.
         </p>
       </div>
+      {t2 && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Headline run={t2} label="Test set 2, end to end (frozen before connectors)" note="50 missions: files, mail, calendar, monitors with scheduled ticks, installed-tool reuse and changes, and connect, clarify and unsupported decisions. Each one is built, approved through the real approval path, run through the broker against fixture services, repeated, and ticked." />
+          <Panel className="p-6">
+            <Eyebrow>Before connectors</Eyebrow>
+            {t2base && (
+              <>
+                <div className="mt-2 flex items-baseline gap-3">
+                  <span className="font-display text-6xl font-semibold text-dim">{pct(t2base.summary.passRate)}</span>
+                  <span className="num text-dim">
+                    {t2base.summary.passed} of {t2base.summary.n}
+                  </span>
+                </div>
+                <p className="mt-2 text-[14px] text-dim">The same 50 missions on the code before connectors existed (commit {t2base.summary.commit}): service data handed over as files, no way to act. The set was written by the same author as the code and frozen by hash first.</p>
+              </>
+            )}
+          </Panel>
+        </div>
+      )}
       <div className="grid gap-5 lg:grid-cols-3">
-        <Headline run={val} label="Validation set (held out)" note="71 missions written for FORGE 2: every operation family, three phrasing styles, distractor files, and connect, clarify and unsupported decisions." />
+        <Headline run={val} label={val?.summary.commit === "27b8ed7" ? "Validation set (held out)" : "Validation set (rerun)"} note="71 missions written for FORGE 2: every operation family, three phrasing styles, distractor files, and connect, clarify and unsupported decisions." />
         <Headline run={dev} label="Development set" note="The 18 frozen missions from earlier work. FORGE 2 was iterated against these, so read this number as the ceiling, not the estimate." />
         <Panel className="p-6">
           <Eyebrow>Before FORGE 2</Eyebrow>

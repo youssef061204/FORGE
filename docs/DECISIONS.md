@@ -122,3 +122,49 @@ Validation runs after this commit are therefore not fully blind to that one
 failure; the first run (27b8ed7) remains the clean number. Other weaknesses
 the analysis found (a numeric-sort lint firing on unrequested sorts, a
 column-list cue false positive, two routing misses) were left as they are.
+
+**D21. Connectors are data sources and sinks, never code.** A connector read
+fills an input slot (bound by FORGE, not the model, via `inputs[].source`); a
+connector write is an `action` output that proposes one call per row. Recipes
+stay pure and total. Authority lives only in the broker: a call grant names
+one operation, a schema check and a per-run cap apply, and the effect key
+includes the arguments. This replaces the brief's "FORGE can't do this yet"
+for every connected service, and keeps it for everything else.
+
+**D22. "Nothing leaves the machine" became "nothing leaves unless you connect
+a service that lives elsewhere".** The owner asked for real connectors
+(Gmail, Calendar, Slack, MCP, HTTP). They go through `connectorFetch`: HTTPS
+only, only to the hosts the enabled connector declares, redirects refused,
+counted per connector on the Connectors page. Generated recipes still cannot
+reach it. The local connectors (notifications, mail folder, `.ics` calendar)
+keep the original promise and are the defaults.
+
+**D23. Monitors: `unseen` plus a proposed schedule.** "Tell me once…" and "only
+new…" compile to an `unseen` step whose memory the broker advances only after
+every call in that run succeeded. A schedule is parsed by rule from the
+request and applied at approval unless the person turns it off. A host repair
+drops `unseen` when the request has no once/new wording, so drafts can't add
+hidden state.
+
+**D24. Host repairs for actions.** Drafts from a 7B model write action
+arguments as prose ("Low moisture") or templates ("Plant {name}"), restate the
+action as a trailing derive step, and add files nobody asked for. FORGE
+repairs these deterministically (quote prose, `{col}` to `concat()`, drop the
+pseudo-step, drop unrequested files from acting tools) before checks run, so
+the English, the passport and every property see the repaired program.
+
+**D25. Clarification by rule.** The 7B intent call almost never proposes a
+question. FORGE asks one when the request uses an evaluative word ("best",
+"old", "important", "clean up") that no number, comparison or "into/without"
+clause defines. On the 89 dev and validation requests the rule fires once,
+on a request that defines the word, which led to adding "into/without" as
+defining wording.
+
+**D26. Test set 2, frozen before connectors existed.** 50 missions (files,
+mail, calendar, monitors with scheduled ticks, installed-tool reuse and
+extension, decisions) with hand-written expected values, frozen by hash at
+`7376a5c` before any connector code. The baseline (connector data handed over
+as files) is committed at `e37c40b`. Development used a separate unfrozen set
+(`evaluation/dev2`) and the validation set, which is now treated as
+development data. Test set 2 was written by the same author as the code; that
+is disclosed wherever its number appears.
