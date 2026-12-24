@@ -13,15 +13,32 @@ import {
   numberText,
   sortCompare,
   toBool,
-  toDay,
   toNumber,
   toText,
   ValueError,
 } from "./values";
 import { keyOf } from "../table";
+import {
+  addBusinessDays,
+  addMinutes,
+  addMonths,
+  businessDaysBetween,
+  dayOf,
+  interval,
+  inZone,
+  isWeekend,
+  minutesBetween,
+  monthEnd,
+  nextWeekday,
+  nowText,
+  overlaps,
+  timeOfDay,
+  today,
+  weekStart,
+} from "./time";
 
 export type ValueType = "number" | "text" | "bool" | "list" | "object" | "any";
-export type EvalContext = { now: string };
+export type EvalContext = { now: string; zone?: string };
 
 export type ScalarFn = {
   kind: "scalar";
@@ -87,6 +104,36 @@ function num1(english: (a: string) => string, f: (n: number) => number): ScalarF
     run: ([v]) => {
       const n = num(v);
       return n === null ? null : finite(f(n));
+    },
+  };
+}
+
+/** A function of one calendar day, on the recipe's calendar. */
+function dayFn(type: ValueType, english: (a: string) => string, f: (day: number, ctx: EvalContext) => Json): ScalarFn {
+  return {
+    kind: "scalar",
+    min: 1,
+    max: 1,
+    type,
+    english: ([a]) => english(a),
+    run: ([v], ctx) => {
+      const d = dayOf(v, ctx);
+      return d === null ? null : f(d, ctx);
+    },
+  };
+}
+/** A date moved by a whole number of units. */
+function shiftFn(english: (a: string[]) => string, f: (day: number, n: number) => number): ScalarFn {
+  return {
+    kind: "scalar",
+    min: 2,
+    max: 2,
+    type: "text",
+    english,
+    run: ([a, n], ctx) => {
+      const d = dayOf(a, ctx),
+        k = num(n);
+      return d === null || k === null ? null : dayText(f(d, Math.trunc(k)));
     },
   };
 }
@@ -337,40 +384,27 @@ export const SCALARS: Record<string, ScalarFn> = {
       return ns.length ? Math.max(...ns) : null;
     },
   },
-  date: {
+  date: dayFn("text", (a) => `${a} as a date`, dayText),
+  year: dayFn("number", (a) => `the year of ${a}`, (d) => part(d, 0)),
+  month: dayFn("number", (a) => `the month of ${a}`, (d) => part(d, 1)),
+  day: dayFn("number", (a) => `the day of the month of ${a}`, (d) => part(d, 2)),
+  month_key: dayFn("text", (a) => `the year and month of ${a}`, (d) => dayText(d).slice(0, 7)),
+  weekday: dayFn("text", (a) => `the weekday of ${a}`, (d) => WEEKDAYS[((d % 7) + 7) % 7]),
+  is_weekend: dayFn("bool", (a) => `${a} falls on a weekend`, isWeekend),
+  week_start: dayFn("text", (a) => `the Monday of the week of ${a}`, (d) => dayText(weekStart(d))),
+  month_end: dayFn("text", (a) => `the last day of the month of ${a}`, (d) => dayText(monthEnd(d))),
+  is_date: {
     kind: "scalar",
     min: 1,
     max: 1,
-    type: "text",
-    english: ([a]) => `${a} as a date`,
-    run: ([v]) => {
-      const d = toDay(v);
-      return d === null ? null : dayText(d);
-    },
-  },
-  year: { kind: "scalar", min: 1, max: 1, type: "number", english: ([a]) => `the year of ${a}`, run: ([v]) => part(v, 0) },
-  month: { kind: "scalar", min: 1, max: 1, type: "number", english: ([a]) => `the month of ${a}`, run: ([v]) => part(v, 1) },
-  day: { kind: "scalar", min: 1, max: 1, type: "number", english: ([a]) => `the day of the month of ${a}`, run: ([v]) => part(v, 2) },
-  month_key: {
-    kind: "scalar",
-    min: 1,
-    max: 1,
-    type: "text",
-    english: ([a]) => `the year and month of ${a}`,
-    run: ([v]) => {
-      const d = toDay(v);
-      return d === null ? null : dayText(d).slice(0, 7);
-    },
-  },
-  weekday: {
-    kind: "scalar",
-    min: 1,
-    max: 1,
-    type: "text",
-    english: ([a]) => `the weekday of ${a}`,
-    run: ([v]) => {
-      const d = toDay(v);
-      return d === null ? null : WEEKDAYS[((d % 7) + 7) % 7];
+    type: "bool",
+    english: ([a]) => `${a} is a real date`,
+    run: ([v], ctx) => {
+      try {
+        return dayOf(v, ctx) !== null;
+      } catch {
+        return false;
+      }
     },
   },
   days_between: {
@@ -379,32 +413,91 @@ export const SCALARS: Record<string, ScalarFn> = {
     max: 2,
     type: "number",
     english: ([a, b]) => `the number of days from ${a} to ${b}`,
-    run: ([a, b]) => {
-      const x = toDay(a),
-        y = toDay(b);
+    run: ([a, b], ctx) => {
+      const x = dayOf(a, ctx),
+        y = dayOf(b, ctx);
       return x === null || y === null ? null : y - x;
     },
   },
-  add_days: {
+  days_until: dayFn("number", (a) => `the number of days from today to ${a}`, (d, ctx) => d - today(ctx)),
+  business_days_between: {
+    kind: "scalar",
+    min: 2,
+    max: 2,
+    type: "number",
+    english: ([a, b]) => `the number of weekdays after ${a}, up to ${b}`,
+    run: ([a, b], ctx) => {
+      const x = dayOf(a, ctx),
+        y = dayOf(b, ctx);
+      return x === null || y === null ? null : businessDaysBetween(x, y);
+    },
+  },
+  add_days: shiftFn(([a, n]) => `${a} plus ${n} days`, (d, n) => d + n),
+  add_business_days: shiftFn(([a, n]) => `${a} plus ${n} weekdays`, addBusinessDays),
+  add_months: shiftFn(([a, n]) => `${a} plus ${n} months`, (d, n) => addMonths(d, n)!),
+  next_weekday: {
     kind: "scalar",
     min: 2,
     max: 2,
     type: "text",
-    english: ([a, n]) => `${a} plus ${n} days`,
-    run: ([a, n]) => {
-      const d = toDay(a),
-        k = num(n);
-      return d === null || k === null ? null : dayText(d + Math.trunc(k));
+    english: ([a, b]) => `the first ${b} after ${a}`,
+    run: ([a, b], ctx) => {
+      const d = dayOf(a, ctx),
+        name = txt(b);
+      return d === null || name === null ? null : dayText(nextWeekday(d, name));
     },
   },
-  today: {
+  time_of_day: { kind: "scalar", min: 1, max: 1, type: "text", english: ([a]) => `the time of day of ${a}`, run: ([v], ctx) => timeOfDay(v, ctx) },
+  hour: {
     kind: "scalar",
-    min: 0,
-    max: 0,
-    type: "text",
-    english: () => "today's date",
-    run: (_, ctx) => ctx.now.slice(0, 10),
+    min: 1,
+    max: 1,
+    type: "number",
+    english: ([a]) => `the hour of ${a}`,
+    run: ([v], ctx) => {
+      const t = timeOfDay(v, ctx);
+      return t === null ? null : Number(t.slice(0, 2));
+    },
   },
+  minutes_between: { kind: "scalar", min: 2, max: 2, type: "number", english: ([a, b]) => `the minutes from ${a} to ${b}`, run: ([a, b], ctx) => minutesBetween(a, b, ctx) },
+  hours_between: {
+    kind: "scalar",
+    min: 2,
+    max: 2,
+    type: "number",
+    english: ([a, b]) => `the hours from ${a} to ${b}`,
+    run: ([a, b], ctx) => {
+      const n = minutesBetween(a, b, ctx);
+      return n === null ? null : n / 60;
+    },
+  },
+  minutes_until: { kind: "scalar", min: 1, max: 1, type: "number", english: ([a]) => `the minutes from now to ${a}`, run: ([a], ctx) => minutesBetween(ctx.now, a, ctx) },
+  add_minutes: { kind: "scalar", min: 2, max: 2, type: "text", english: ([a, n]) => `${a} plus ${n} minutes`, run: ([a, n], ctx) => addMinutes(a, num(n), ctx) },
+  in_zone: {
+    kind: "scalar",
+    min: 2,
+    max: 2,
+    type: "text",
+    english: ([a, z]) => `${a} on the clock of ${z}`,
+    run: ([a, z], ctx) => {
+      const zone = txt(z);
+      return zone === null ? null : inZone(a, zone, ctx);
+    },
+  },
+  overlaps: {
+    kind: "scalar",
+    min: 4,
+    max: 4,
+    type: "bool",
+    english: ([a, b, c, d]) => `${a} to ${b} overlaps ${c} to ${d}`,
+    run: ([a, b, c, d], ctx) => {
+      const x = interval(a, b, ctx),
+        y = interval(c, d, ctx);
+      return !!x && !!y && overlaps(x, y);
+    },
+  },
+  today: { kind: "scalar", min: 0, max: 0, type: "text", english: () => "today's date", run: (_, ctx) => dayText(today(ctx)) },
+  now: { kind: "scalar", min: 0, max: 0, type: "text", english: () => "the current time", run: (_, ctx) => nowText(ctx) },
   matches: {
     kind: "scalar",
     min: 2,
@@ -432,11 +525,7 @@ export const SCALARS: Record<string, ScalarFn> = {
   },
 };
 
-function part(v: Json, index: number): number | null {
-  const d = toDay(v);
-  if (d === null) return null;
-  return Number(dayText(d).split("-")[index]);
-}
+const part = (day: number, index: number) => Number(dayText(day).split("-")[index]);
 
 export const ALIASES: Record<string, string> = {
   number: "num",
@@ -469,6 +558,18 @@ export const ALIASES: Record<string, string> = {
   regex_extract: "extract",
   datediff: "days_between",
   date_add: "add_days",
+  adddays: "add_days",
+  date_diff: "days_between",
+  current_date: "today",
+  current_time: "now",
+  current_timestamp: "now",
+  minutes_diff: "minutes_between",
+  duration_minutes: "minutes_between",
+  duration_hours: "hours_between",
+  add_weekdays: "add_business_days",
+  weekdays_between: "business_days_between",
+  convert_timezone: "in_zone",
+  to_timezone: "in_zone",
   min_of: "least",
   max_of: "greatest",
   avg: "mean",

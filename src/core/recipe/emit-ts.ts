@@ -167,6 +167,23 @@ function step(s: Step, i: number, src: string, out: string): string {
       L(`for (const r of T) { const k = H.key([${s.by.map((b) => e(b)).join(", ")}]); if (seen.has(k)) continue; seen.add(k); ${out}.push(r); }`);
       break;
     }
+    case "overlaps": {
+      // Every pair is compared, unlike the interpreter's sweep: the two must still agree.
+      L(`const spans = T.map((r, i) => ({ r, i, at: H.interval(${e(s.start)}, ${e(s.end)}), k: H.key([${(s.by ?? []).map((b) => e(b)).join(", ")}]) })).filter((x) => x.at).sort((a, b) => a.at[0] - b.at[0] || a.i - b.i);`);
+      L(`const ${out}: Row[] = []; const rowAt = new Set<number>();`);
+      if (s.pairs) {
+        L(`for (let j = 0; j < spans.length; j++) for (let i = 0; i < j; i++) { const a = spans[i], b = spans[j]; if (a.k !== b.k || !H.overlaps(a.at, b.at)) continue;`);
+        L(`  const o: Row = { ...a.r }; for (const c of columns(T, cols[${S(src)}])) o["other_" + c] = H.own(b.r, c); ${out}.push(o); }`);
+      } else {
+        L(`for (const a of spans) for (const b of spans) if (a.i !== b.i && a.k === b.k && H.overlaps(a.at, b.at)) rowAt.add(a.i);`);
+        L(`T.forEach((r, i) => { if (rowAt.has(i)) ${out}.push(r); });`);
+      }
+      break;
+    }
+    case "occurrences":
+      L(`const ${out}: Row[] = [];`);
+      L(`for (const r of T) for (const d of H.occurrences(${e(s.start)}, ${e(s.every)}, ${e(s.until)})) ${out}.push({ ...r, [${S(s.into ?? "occurs_on")}]: d });`);
+      break;
   }
   return lines.join("\n");
 }
@@ -191,9 +208,12 @@ function columnsAfter(s: Step, src: string): string {
       const rightKeys = Array.isArray(s.on) ? s.on : Object.values(s.on);
       return `[...${src}, ...cols[${S(s.with)}].filter((c) => !${S(rightKeys)}.includes(c)).map((c) => (${src}.includes(c) ? ${S(s.with + ".")} + c : c))]`;
     }
+    case "overlaps":
+      return s.pairs ? `[...${src}, ...${src}.map((c) => "other_" + c)]` : src;
+    case "occurrences":
     case "unnest":
     case "lines": {
-      const into = s.into ?? s.column;
+      const into = s.op === "occurrences" ? (s.into ?? "occurs_on") : (s.into ?? s.column);
       return `(${src}.includes(${S(into)}) ? ${src} : [...${src}, ${S(into)}])`;
     }
     case "match":
@@ -216,6 +236,7 @@ export function emitTypeScript(recipe: Recipe): string {
   out.push("type Row = Record<string, Json>;");
   out.push("function columns(rows: Row[], given?: string[]): string[] { const s = new Set<string>(given ?? []); for (const r of rows) for (const k of Object.keys(r)) s.add(k); return [...s]; }");
   out.push("export function run(tables: Record<string, Row[]>, cols: Record<string, string[]>, H: any): Record<string, Row[]> {");
+  out.push(`  H.zone = ${S(recipe.zone ?? null)} ?? undefined;`);
   let current = recipe.inputs[0].slot;
   const names = new Map<string, string>();
   recipe.inputs.forEach((i) => names.set(i.slot, `tables[${S(i.slot)}]`));

@@ -21,6 +21,7 @@ import {
 } from "./functions";
 import { RegexError, safeRegex } from "./regex";
 import type { ActionOutput, FileOutput, Output, Recipe, Step, ViewOutput } from "./schema";
+import { interval, isZone, occurrences, overlaps } from "./time";
 import { compare, equal, numberText, passes, sortCompare, toNumber, toText, ValueError } from "./values";
 
 export type ColumnInfo = { name: string; type: ValueType };
@@ -742,6 +743,73 @@ function compileStepBody(step: Step, index: number, ctxBase: Omit<Ctx, "columns"
         },
       };
     }
+    case "overlaps": {
+      const start = scalar(step.start, "start").fn;
+      const end = scalar(step.end, "end").fn;
+      const by = (step.by ?? []).map((src, i) => scalar(src, `by[${i}]`).fn);
+      const cols = step.pairs ? [...columns, ...columns.map((c) => ({ name: `other_${c.name}`, type: c.type }))] : columns;
+      const clash = step.pairs ? columns.find((c) => columns.some((o) => o.name === `other_${c.name}`)) : undefined;
+      if (clash) throw new Fail({ code: "NAME", where, step: index, message: `the table already has a column "other_${clash.name}"`, hint: "rename it first" });
+      return {
+        columns: cols,
+        run: (t, _, meter) => {
+          meter.add(t.rows.length, index);
+          // Sweep in start order: only spans still open can overlap the next one.
+          const spans = guard(index, () =>
+            t.rows.flatMap((r, i) => {
+              const at = interval(start(r), end(r), ctx.env);
+              return at ? [{ i, at, key: by.length ? keyOf(by.map((f) => f(r))) : "" }] : [];
+            }),
+          ).sort((a, b) => a.at[0] - b.at[0] || a.i - b.i);
+          const open = new Map<string, typeof spans>();
+          const pairs: [number, number][] = [];
+          for (const s of spans) {
+            const live = (open.get(s.key) ?? []).filter((o) => o.at[1] > s.at[0] || o.at[0] === s.at[0]);
+            meter.add(live.length, index);
+            for (const o of live) if (overlaps(o.at, s.at)) pairs.push([o.i, s.i]);
+            live.push(s);
+            open.set(s.key, live);
+          }
+          const names = t.columns;
+          if (step.pairs) {
+            const other = (r: Row) => Object.fromEntries(names.map((c) => [`other_${c}`, Object.hasOwn(r, c) ? r[c] : null]));
+            return {
+              columns: [...names, ...names.map((c) => `other_${c}`)],
+              rows: pairs.map(([a, b]) => ({ ...t.rows[a], ...other(t.rows[b]) })),
+              lin: t.lin ? pairs.map(([a, b]) => mergeLineage(t.lin![a], t.lin![b])) : undefined,
+            };
+          }
+          const hit = new Set(pairs.flat());
+          const kept = t.rows.map((_, i) => i).filter((i) => hit.has(i));
+          return { columns: names, rows: kept.map((i) => t.rows[i]), lin: t.lin ? kept.map((i) => t.lin![i]) : undefined, dropped: t.rows.map((_, i) => i).filter((i) => !hit.has(i)) };
+        },
+      };
+    }
+    case "occurrences": {
+      const start = scalar(step.start, "start").fn;
+      const every = scalar(step.every, "every").fn;
+      const until = scalar(step.until, "until").fn;
+      const into = step.into ?? "occurs_on";
+      if (UNSAFE_KEYS.has(into)) throw new Fail({ code: "NAME", where, step: index, message: `"${into}" is not allowed as a column name` });
+      return {
+        columns: columns.some((c) => c.name === into) ? columns.map((c) => (c.name === into ? { name: into, type: "text" as const } : c)) : [...columns, { name: into, type: "text" }],
+        run: (t, _, meter) => {
+          const rows: Row[] = [];
+          const lin: number[][] = [];
+          guard(index, () =>
+            t.rows.forEach((r, i) => {
+              const dates = occurrences(start(r), every(r), until(r), ctx.env);
+              meter.add(dates.length + 1, index);
+              for (const d of dates) {
+                rows.push({ ...r, [into]: d });
+                if (t.lin) lin.push(t.lin[i]);
+              }
+            }),
+          );
+          return { columns: t.columns.includes(into) ? t.columns : [...t.columns, into], rows, lin: t.lin ? lin : undefined };
+        },
+      };
+    }
     case "summarize": {
       const by = step.by ?? [];
       by.forEach((c, i) => {
@@ -1002,7 +1070,8 @@ function compileStepBody(step: Step, index: number, ctxBase: Omit<Ctx, "columns"
 /** Check a recipe against the real input schemas. Throws RecipeError. */
 export function compileRecipe(recipe: Recipe, inputs: InputSchemas, options: { now?: string; actions?: ActionSpec[] } = {}): Plan {
   const diagnostics: Diagnostic[] = [];
-  const env: Env = { now: options.now ?? "1970-01-01T00:00:00.000Z" };
+  const env: Env = { now: options.now ?? "1970-01-01T00:00:00.000Z", zone: recipe.zone };
+  if (recipe.zone && !isZone(recipe.zone)) diagnostics.push({ code: "ZONE", where: "zone", message: `"${recipe.zone}" is not a time zone` });
   const tableSchemas: Record<string, ColumnInfo[]> = {};
   const slots = new Set<string>();
   recipe.inputs.forEach((input, i) => {

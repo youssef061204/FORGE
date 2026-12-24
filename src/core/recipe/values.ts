@@ -106,10 +106,36 @@ function safeBool(v: string): boolean | undefined {
   }
 }
 
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
+const looksTimed = (s: string) => s.length >= 16 && s.length <= 35 && s[4] === "-" && s[7] === "-" && s[13] === ":";
+
+/**
+ * Text orders by code point, except where that would misorder time: two
+ * timestamps with offsets compare as instants, and a date compares with a
+ * timestamp by its day, so a task due today is not yet "before now".
+ */
+function compareText(a: string, b: string): number {
+  const ta = looksTimed(a),
+    tb = looksTimed(b);
+  if (ta || tb) {
+    const x = ta ? TIMESTAMP.exec(a) : null,
+      y = tb ? TIMESTAMP.exec(b) : null;
+    if (x && y && x[1] && y[1]) {
+      const d = Date.parse(isoOffset(a, x[1])) - Date.parse(isoOffset(b, y[1]));
+      if (!Number.isNaN(d)) return Math.sign(d);
+    } else if ((x && b.length === 10 && ISO.test(b)) || (y && a.length === 10 && ISO.test(a))) {
+      a = a.slice(0, 10);
+      b = b.slice(0, 10);
+    }
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+const isoOffset = (t: string, zone: string) => t.slice(0, t.length - zone.length).replace(" ", "T") + (zone.length === 5 ? `${zone.slice(0, 3)}:${zone.slice(3)}` : zone);
+
 /**
  * Ordering. Numbers compare numerically; when one side is a number and the
- * other numeric text, the text is read as a number. Text compares by code
- * point, which also orders ISO dates correctly. Nulls are not comparable.
+ * other numeric text, the text is read as a number. Text follows compareText.
+ * Nulls are not comparable.
  */
 export function compare(a: Json, b: Json): number | null {
   if (a === null || b === null) return null;
@@ -121,7 +147,7 @@ export function compare(a: Json, b: Json): number | null {
       throw new ValueError(`cannot compare ${describe(a)} with ${describe(b)}`);
     return x < y ? -1 : x > y ? 1 : 0;
   }
-  if (typeof a === "string" && typeof b === "string") return a < b ? -1 : a > b ? 1 : 0;
+  if (typeof a === "string" && typeof b === "string") return compareText(a, b);
   if (typeof a === "boolean" && typeof b === "boolean") return Number(a) - Number(b);
   throw new ValueError(`cannot order ${describe(a)} against ${describe(b)}`);
 }
@@ -134,7 +160,7 @@ export function sortCompare(a: Json, b: Json): number {
     rb = rank(b);
   if (ra !== rb) return ra - rb;
   if (ra === 0) return (a as number) - (b as number);
-  if (ra === 1) return (a as string) < (b as string) ? -1 : (a as string) > (b as string) ? 1 : 0;
+  if (ra === 1) return compareText(a as string, b as string);
   if (ra === 2) return Number(a) - Number(b);
   if (ra === 3) {
     const x = keyOf(a),
