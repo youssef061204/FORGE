@@ -18,7 +18,7 @@ export function rng(seed: number) {
 }
 
 export type Inputs = Record<string, Table>;
-export type Variant = { id: string; label: string; inputs: Inputs };
+export type Variant = { id: string; label: string; inputs: Inputs; /** Set when the variant also moves the clock. */ now?: string };
 
 const mapRows = (t: Table, f: (r: Row, i: number) => Row): Table => ({ columns: t.columns, rows: t.rows.map(f) });
 
@@ -105,6 +105,12 @@ export function makeVariants(inputs: Inputs, seed = 7): Variant[] {
         }),
       },
     });
+  // A value the request never named, in the column that looks most like a category.
+  const category = text.find((c) => {
+    const kinds = new Set(t.rows.map((r) => r[c])).size;
+    return t.rows.length >= 4 && kinds > 1 && kinds <= t.rows.length / 2;
+  });
+  if (category) variants.push({ id: "category", label: `an unfamiliar ${category}`, inputs: { ...inputs, [first]: mapRows(t, (r, i) => (i % 3 === 0 ? { ...r, [category]: "something else" } : r)) } });
   if (numeric.length)
     variants.push({
       id: "negative",
@@ -112,6 +118,53 @@ export function makeVariants(inputs: Inputs, seed = 7): Variant[] {
       inputs: { ...inputs, [first]: mapRows(t, (r, i) => (i % 2 === 0 ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, numeric.includes(k) ? negate(v) : v])) : r)) },
     });
   return variants;
+}
+
+const MOMENT = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/**
+ * The same data on another day, and dates that sit exactly on and just beside
+ * the edge a time rule cuts at. Programs that only look right today, or that
+ * confuse "before" with "up to", part ways here.
+ */
+export function clockVariants(inputs: Inputs, now: string, moves: boolean): Variant[] {
+  const at = Date.parse(now);
+  const slots = Object.entries(inputs).flatMap(([slot, t]) => {
+    const columns = t.columns.filter((c) => t.rows.length && t.rows.some((r) => typeof r[c] === "string" && MOMENT.test(r[c] as string)) && t.rows.every((r) => r[c] == null || r[c] === "" || (typeof r[c] === "string" && MOMENT.test(r[c] as string))));
+    return columns.length ? [{ slot, columns }] : [];
+  });
+  if (!slots.length || Number.isNaN(at)) return [];
+  const later = (days: number) => new Date(at + days * 86_400_000).toISOString();
+  const out: Variant[] = [];
+  if (moves) out.push({ id: "tomorrow", label: "the same data a day later", inputs, now: later(1) }, { id: "next-month", label: "the same data a month later", inputs, now: later(30) });
+  const offsets = [0, -1, 1, -60, 60, -1440, 1440, -1441, 1441, 7 * 1440, -7 * 1440, 30 * 1440];
+  out.push({
+    id: "edges",
+    label: "dates on the edge",
+    inputs: Object.fromEntries(
+      Object.entries(inputs).map(([slot, t]) => {
+        const columns = slots.find((s) => s.slot === slot)?.columns;
+        if (!columns) return [slot, t];
+        const rows = offsets.map((minutes, i) => {
+          const source = t.rows[i % t.rows.length];
+          const row: Row = { ...source };
+          // Moving every date of a row by the same amount keeps spans intact.
+          const anchor = columns.map((c) => source[c]).find((v): v is string => typeof v === "string" && v !== "");
+          if (!anchor) return row;
+          const shift = at + minutes * 60_000 - Date.parse(anchor);
+          for (const c of columns) {
+            const v = source[c];
+            if (typeof v !== "string" || !v) continue;
+            const iso = new Date(Date.parse(v) + shift).toISOString();
+            row[c] = v.length === 10 ? iso.slice(0, 10) : v.endsWith("Z") ? iso.slice(0, 16) + ":00Z" : iso.slice(0, 16);
+          }
+          return row;
+        });
+        return [slot, { columns: t.columns, rows }];
+      }),
+    ),
+  });
+  return out;
 }
 
 /** Seeded random tables shaped like the real ones (same columns, similar values). */

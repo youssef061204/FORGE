@@ -19,11 +19,11 @@ import { RECIPE_VERSION, type Recipe } from "../recipe/schema";
 import { keyOf, type Table } from "../table";
 import { behave, clusterize, decide, distinguishing, fingerprint, settled, type Behavior, type Group, type Member } from "../verify/cluster";
 import { checkProperties } from "../verify/properties";
-import { fuzzInputs, makeVariants, type Inputs } from "../verify/variants";
+import { fuzzInputs, clockVariants, makeVariants, type Inputs } from "../verify/variants";
 import { EXEMPLARS, type Exemplar } from "./exemplars";
 import { parseRecipeText, extractJson } from "./normalize";
 import { alignShapes } from "./align";
-import { DRAFT_SYSTEM, INTENT_SCHEMA, OUTPUT_SHAPES, type OutputShape, INTENT_SYSTEM, draftPrompt, exemplarBlock, intentPrompt, repairPrompt, type DraftContext } from "./prompt";
+import { draftSystem, INTENT_SCHEMA, OUTPUT_SHAPES, type OutputShape, INTENT_SYSTEM, draftPrompt, exemplarBlock, intentPrompt, repairPrompt, type DraftContext } from "./prompt";
 import { changesTool, decideRoute, findExtendTarget, requestKey } from "./route";
 import { allowedSteps, readIntent } from "./intent";
 import { findReusable } from "./reuse";
@@ -287,7 +287,15 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     emit({ t: "build.failed", stage: "understand", reason: `Attach the file ${base.name} works on so FORGE can test the new version against it.`, suggestions: [] });
 
   // ---- drafting ------------------------------------------------------------
-  const exemplarPool = options.exemplars ?? EXEMPLARS;
+  const allowed = allowedSteps(request, typed, {
+    count: files.length,
+    text: files.some((f) => f.format === "text"),
+    lists: Object.values(tables).some((t) => t.rows.slice(0, 50).some((r) => Object.values(r).some((v) => Array.isArray(v)))),
+  });
+  const steps = [...new Set([...allowed, ...(base?.recipe.steps.map((s) => s.op) ?? [])])];
+  // An example with a step this request can't use would only mislead.
+  const usable = (options.exemplars ?? EXEMPLARS).filter((e) => e.recipe.steps.every((s) => steps.includes(s.op)) && (specs.length || e.recipe.outputs.every((o) => o.kind !== "action")));
+  const exemplarPool = usable.length >= 3 ? usable : (options.exemplars ?? EXEMPLARS);
   const retriever = new Retriever(exemplarPool, (e) => `${e.request} ${e.recipe.steps.map((s) => s.op).join(" ")}`);
   const columnText = Object.values(tables).flatMap((t) => t.columns).join(" ");
   const chosen = retriever.top(`${request} ${columnText}`, 3);
@@ -306,22 +314,17 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     request,
     inputs: files.map((f) => ({ slot: f.slot, name: f.name, format: f.format, profile: profiles[f.slot], sample: tables[f.slot].rows })),
     exemplars: chosen.map((e) => exemplarBlock(e, exemplarProfiles(e))),
+    now: typed.clock ? now : undefined,
     base: base?.recipe,
     actions: specs,
     examples: examples.map((e) => `For input ${JSON.stringify(Object.fromEntries(Object.entries(e.input).map(([k, t]) => [k, t.rows])))} the file ${e.output} must be ${JSON.stringify(e.expected)}`),
   };
   const prompt = draftPrompt(draftCtx);
-  const schema = recipeJsonSchema(files.map((f) => f.slot), specs.map((a) => a.op), {
-    steps: allowedSteps(request, typed, {
-      count: files.length,
-      text: files.some((f) => f.format === "text"),
-      lists: Object.values(tables).some((t) => t.rows.slice(0, 50).some((r) => Object.values(r).some((v) => Array.isArray(v)))),
-    }),
-    maxSteps: 9,
-  });
+  const system = draftSystem(steps);
+  const schema = recipeJsonSchema(files.map((f) => f.slot), specs.map((a) => a.op), { steps, maxSteps: Math.max(9, (base?.recipe.steps.length ?? 0) + 3) });
   const inputNames = files.map((f) => f.name);
   const realInputs: Inputs = { ...tables };
-  const variants = [...makeVariants(realInputs), ...fuzzInputs(realInputs)];
+  const variants = [...makeVariants(realInputs), ...clockVariants(realInputs, now, typed.clock), ...fuzzInputs(realInputs)];
   const temps = [0.2, 0.6, 0.8, 0.9, 1.0, 0.7, 0.5, 0.95];
   const candidates: Candidate[] = [];
   const members: Member[] = [];
@@ -496,7 +499,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     const behaviors: Behavior[] = [{ variant: "real", ...behave(c.plan, inputs, now) }];
     for (const v of variants) {
       // Variants were made from the auto-decoded tables; re-decode only when a path differs.
-      behaviors.push({ variant: v.id, ...behave(c.plan, v.inputs, now) });
+      behaviors.push({ variant: v.id, ...behave(c.plan, v.inputs, v.now ?? now) });
     }
     c.behaviors = behaviors;
     c.fingerprint = fingerprint(behaviors);
@@ -560,7 +563,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
       modelCalls++;
       const res = await options.transport.generate({
         purpose: parent ? "repair" : "draft",
-        system: DRAFT_SYSTEM,
+        system,
         prompt: parent ? repairPrompt(draftCtx, parent.text, problems ?? []) : prompt,
         schema,
         temperature: c.temperature,
@@ -655,7 +658,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     if (diff) {
       const options2: AmbiguityOption[] = [a, b].map((g) => {
         const c = candidates.find((x) => x.id === g.members[0])!;
-        const r = runPlan(c.plan!, diff.variant.inputs, { now });
+        const r = runPlan(c.plan!, diff.variant.inputs, { now: diff.variant.now ?? now });
         const f = r.outputs.find((o) => o.kind === "file") as Extract<(typeof r.outputs)[number], { kind: "file" }> | undefined;
         return { cluster: g.id, candidate: c.id, english: englishRecipe(c.recipe!).map((l) => l.text), output: f ? previewTable(f.table) : { columns: [], rows: [], total: 0 } };
       });
@@ -673,7 +676,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
       emit({ t: "ambiguity.resolved", cluster: winnerGroup.id, candidate: winnerGroup.members[0] });
       if (pick) {
         const chosenCandidate = candidates.find((x) => x.id === pick.members[0])!;
-        const r = runPlan(chosenCandidate.plan!, diff.variant.inputs, { now });
+        const r = runPlan(chosenCandidate.plan!, diff.variant.inputs, { now: diff.variant.now ?? now });
         const f = r.outputs.find((o) => o.kind === "file") as Extract<(typeof r.outputs)[number], { kind: "file" }> | undefined;
         if (f) {
           const example: Example = {
