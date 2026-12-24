@@ -196,8 +196,10 @@ async function main() {
   // --set=dev2 iterates on the development missions; the default is the frozen test set.
   const set = args.get("--set") ?? "test2";
   const text = readFileSync(`evaluation/${set}/missions.json`, "utf8");
-  const manifest = set === "test2" ? JSON.parse(readFileSync("evaluation/test2/manifest.json", "utf8")) : { sha256: sha(text) };
-  if (sha(text) !== manifest.sha256) throw new Error("test2/missions.json does not match its frozen hash; record an erratum instead of editing it");
+  // Frozen sets carry a manifest; development sets do not.
+  const frozen = `evaluation/${set}/manifest.json`;
+  const manifest = existsSync(frozen) ? JSON.parse(readFileSync(frozen, "utf8")) : { sha256: sha(text) };
+  if (sha(text) !== manifest.sha256) throw new Error(`${set}/missions.json does not match its frozen hash; record an erratum instead of editing it`);
   const corpus = JSON.parse(text) as { cases: Mission[] };
   const only = args.get("--only")?.split(",");
   const cases = corpus.cases.filter((c) => !only || only.includes(c.id));
@@ -258,7 +260,7 @@ async function main() {
     timeToPreviewP95Ms: pctile(ttps, 0.95),
     totalP50Ms: pctile(results.map((r) => r.ms as number), 0.5),
     modelCalls: results.reduce((s, r) => s + (r.modelCalls as number), 0),
-    command: `npx tsx evaluation/test2-runner.ts --mode=${mode} --drafts=${drafts}`,
+    command: `npx tsx evaluation/test2-runner.ts --set=${set} --mode=${mode} --drafts=${drafts}`,
   };
   writeFileSync(join(outDir, `${set}.json`), JSON.stringify({ summary, results }, null, 2) + "\n");
   console.log(JSON.stringify({ ...summary, byCategory: summary.byCategory }, null, 2));

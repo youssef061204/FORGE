@@ -1,0 +1,15 @@
+{
+  "file": "missions.json",
+  "sha256": "44aeb0dbf9c8c4b016858f98ed899f9ced3f3dd7e606b6e59cb144409e1d5878",
+  "missions": 200,
+  "byCategory": {
+    "transform": 50,
+    "calendar": 35,
+    "file": 25,
+    "monitor": 30,
+    "connector": 25,
+    "installed": 15,
+    "decision": 20
+  },
+  "frozenAt": "2026-12-24T11:23:41.671Z"
+}
