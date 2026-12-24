@@ -79,14 +79,14 @@ export function settled(groups: Group[]): boolean {
  * still differ (greedy delta debugging).
  */
 export function distinguishing(a: Plan, b: Plan, candidates: Variant[], now?: string): { variant: Variant; outA: Record<string, string>; outB: Record<string, string> } | undefined {
-  const differs = (inputs: Inputs) => {
-    const x = behave(a, inputs, now);
-    const y = behave(b, inputs, now);
+  const differs = (inputs: Inputs, at?: string) => {
+    const x = behave(a, inputs, at ?? now);
+    const y = behave(b, inputs, at ?? now);
     return x.outcome !== y.outcome && x.outputs && y.outputs ? { x, y } : undefined;
   };
   const ordered = [...candidates].sort((p, q) => size(p.inputs) - size(q.inputs));
   for (const v of ordered) {
-    if (!differs(v.inputs)) continue;
+    if (!differs(v.inputs, v.now)) continue;
     let current: Inputs = structuredClone(v.inputs);
     let changed = true;
     let guard = 0;
@@ -95,7 +95,7 @@ export function distinguishing(a: Plan, b: Plan, candidates: Variant[], now?: st
       for (const slot of Object.keys(current)) {
         for (let i = 0; i < current[slot].rows.length; i++) {
           const trial: Inputs = { ...current, [slot]: { columns: current[slot].columns, rows: current[slot].rows.filter((_, j) => j !== i) } };
-          if (differs(trial)) {
+          if (differs(trial, v.now)) {
             current = trial;
             changed = true;
             break;
@@ -104,8 +104,8 @@ export function distinguishing(a: Plan, b: Plan, candidates: Variant[], now?: st
         if (changed) break;
       }
     }
-    const d = differs(current)!;
-    return { variant: { id: `${v.id}-min`, label: `smallest example from ${v.label}`, inputs: current }, outA: d.x.outputs!, outB: d.y.outputs! };
+    const d = differs(current, v.now)!;
+    return { variant: { ...(v.now ? { now: v.now } : {}), id: `${v.id}-min`, label: `smallest example from ${v.label}`, inputs: current }, outA: d.x.outputs!, outB: d.y.outputs! };
   }
   return undefined;
 }

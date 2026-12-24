@@ -1,29 +1,41 @@
 /** Prompts for the Crucible. One shared prefix per build, so the model's prefix cache pays for it once. */
 import { CAPABILITIES, CAPABILITY_IDS } from "../contracts/capabilities";
 import type { TableProfile } from "../profile";
-import type { Recipe } from "../recipe/schema";
+import type { Recipe, StepOp } from "../recipe/schema";
 import type { Row } from "../table";
 import type { Exemplar } from "./exemplars";
 
-export const DRAFT_SYSTEM = `You write FORGE recipes: small JSON programs that turn the user's files into the result they asked for.
-A recipe has "inputs", "steps" and "outputs". Steps run in order. Each step reads the previous step's table (or the table named in "from") and may name its result with "as".
+const STEP_LINES: [StepOp, string][] = [
+  ["filter", `{"op":"filter","where":EXPR}  keep rows where EXPR is true`],
+  ["derive", `{"op":"derive","set":{"col":EXPR}}  add or replace columns`],
+  ["select", `{"op":"select","columns":["a","b"]}  keep these columns, in this order`],
+  ["drop", `{"op":"drop","columns":["a"]}`],
+  ["rename", `{"op":"rename","map":{"old":"new"}}`],
+  ["sort", `{"op":"sort","by":["EXPR","EXPR desc"]}`],
+  ["dedupe", `{"op":"dedupe","by":["EXPR"],"keep":"first"}  one row per value of EXPR ("last" keeps the last one). For the best row of each group: sort first, then dedupe by the group`],
+  ["summarize", `{"op":"summarize","by":["col"],"set":{"col":AGGREGATE}}  one row per group; "by" is a list of columns to group on; omit "by" for one row overall`],
+  ["join", `{"op":"join","with":"other_input","on":["col"],"kind":"inner"}  kinds: inner, left, anti (no match), semi (has match). Only joins inputs, never operations`],
+  ["unnest", `{"op":"unnest","column":"list_col","into":"item"}  one row per list item`],
+  ["lines", `{"op":"lines","column":"text_col","into":"line"}  one row per line of text`],
+  ["match", `{"op":"match","column":"col","pattern":"REGEX"}  keep rows matching; named groups (?<name>...) become columns`],
+  ["limit", `{"op":"limit","n":10}`],
+  ["union", `{"op":"union","with":"other_input"}  stack rows`],
+  ["unseen", `{"op":"unseen","by":["id"]}  keep only rows this tool has not handled in an earlier run (for "new", "not told yet", "once per item"); put it after the filters`],
+  ["overlaps", `{"op":"overlaps","start":EXPR,"end":EXPR,"by":["EXPR"]}  keep rows whose time span overlaps another row's ("by" is optional: only within the same room, person...). Add "pairs":true for one row per clashing pair, with the second row's columns named other_<col>`],
+  ["occurrences", `{"op":"occurrences","start":EXPR,"every":"'week'","until":"'2027-03-31'","into":"date"}  one row per repeat; every is an EXPR giving day, weekday, week, month or year`],
+];
+
+/** Only the steps this request may use are described, which matches the grammar. */
+export function draftSystem(ops?: StepOp[]): string {
+  const steps = STEP_LINES.filter(([op]) => !ops || ops.includes(op)).map(([, line]) => line);
+  return DRAFT_SYSTEM.replace("{{STEPS}}", () => steps.join("\n"));
+}
+
+const DRAFT_SYSTEM = `You write FORGE recipes: small JSON programs that turn the user's files into the result they asked for.
+A recipe has "inputs", "steps" and "outputs". Steps run in order. Each step reads the previous step's table (or the table named in "from") and may name its result with "as". Most recipes need one to four steps; stop when the request is met.
 
 Steps:
-{"op":"filter","where":EXPR}  keep rows where EXPR is true
-{"op":"derive","set":{"col":EXPR}}  add or replace columns
-{"op":"select","columns":["a","b"]}  keep these columns, in this order
-{"op":"drop","columns":["a"]}
-{"op":"rename","map":{"old":"new"}}
-{"op":"sort","by":["EXPR","EXPR desc"]}
-{"op":"dedupe","by":["EXPR"],"keep":"first"}  remove repeated rows ("last" keeps the last one)
-{"op":"summarize","by":["col"],"set":{"col":AGGREGATE}}  one row per group; omit "by" for one row overall
-{"op":"join","with":"other_input","on":["col"],"kind":"inner"}  kinds: inner, left, anti (no match), semi (has match)
-{"op":"unnest","column":"list_col","into":"item"}  one row per list item
-{"op":"lines","column":"text_col","into":"line"}  one row per line of text
-{"op":"match","column":"col","pattern":"REGEX"}  keep rows matching; named groups (?<name>...) become columns
-{"op":"limit","n":10}
-{"op":"union","with":"other_input"}  stack rows
-{"op":"unseen","by":["id"]}  keep only rows this tool has not handled in an earlier run (for "new", "not told yet", "once per item")
+{{STEPS}}
 
 Outputs:
 {"kind":"file","name":"out.csv","format":"csv","columns":["a","b"]}  formats: csv, tsv, json, text; "columns" is optional
@@ -34,11 +46,15 @@ Outputs:
 
 EXPR: column names, nested.fields, \`odd name\`, 'text', numbers, true, false, + - * / %, == != < <= > >=, and, or, not, x in ['a','b'].
 Functions: num text bool lower upper trim title len contains icontains starts_with ends_with replace regex_replace left right slice split split_part join concat coalesce if is_null is_empty is_number round floor ceil abs least greatest date year month day month_key weekday days_between add_days matches extract.
+Time: today() now() days_until(x) minutes_until(x) minutes_between(a,b) hours_between(a,b) add_minutes(x,n) add_months(x,n) time_of_day(x) hour(x) is_weekend(x) week_start(x) month_end(x) business_days_between(a,b) add_business_days(x,n) next_weekday(x,'friday'). days_until and minutes_until are negative once x has passed: overdue is days_until(due) < 0, tomorrow is days_until(day) == 1.
 AGGREGATE: count() count(x) count_distinct(x) sum(x) mean(x) median(x) min(x) max(x) first(x) last(x) list(x). Inside derive or filter an aggregate means the whole table, e.g. votes / sum(votes).
 
 Rules:
 - CSV and text cells are text. Write num(x) to sort or compare numerically; arithmetic reads numbers by itself.
 - A text input has columns line and number.
+- Text with values in it is always concat('Dear ', name, ':'). There are no templates: never write {name}, $name or <name>.
+- replace(text, 'old', 'new') swaps plain text; regex_replace takes a pattern.
+- Never write the current date yourself; use today() or now().
 - Use the user's file names exactly. Keep the original row order unless asked to sort.
 - Use only the columns listed for each input. Never invent data.
 - The first rows are only a sample: never filter or sort by row position or line number unless the request asks for it.
@@ -86,6 +102,8 @@ export function exemplarBlock(ex: Exemplar, profiles: Record<string, TableProfil
 }
 
 export type DraftContext = {
+  /** Shown only when the request depends on the clock. */
+  now?: string;
   request: string;
   inputs: { slot: string; name: string; format: string; profile: TableProfile; sample: Row[] }[];
   exemplars: string[];
@@ -100,6 +118,7 @@ export function draftPrompt(ctx: DraftContext): string {
   parts.push(`Now the real task.\nInputs:\n${ctx.inputs.map((i) => describeInput(i.slot, i.name, i.format, i.profile, i.sample)).join("\n")}`);
   if (ctx.actions?.length)
     parts.push(`Actions (connected services this tool may ask to act):\n${ctx.actions.map((a) => `- ${a.op}: ${a.description}. args: ${a.properties.map((p) => (a.required.includes(p) ? p : `${p} (optional)`)).join(", ")}`).join("\n")}`);
+  if (ctx.now) parts.push(`This request depends on the current time. now() is ${ctx.now} while testing, but the tool will also run on other days.`);
   if (ctx.base) parts.push(`The current tool's recipe, to be changed as requested:\n${JSON.stringify(ctx.base)}`);
   if (ctx.examples?.length) parts.push(`The result must reproduce these confirmed examples exactly:\n${ctx.examples.join("\n")}`);
   parts.push(`Request: ${ctx.request}\nRecipe:`);

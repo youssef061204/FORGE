@@ -273,6 +273,59 @@ function neededColumns(recipe: Recipe, before: string[][]): string[] {
   return [...need];
 }
 
+const BY = /^(.*\))\s+(?:by|over\s*\(\s*partition by)\s+`?([A-Za-z_][\w ]*?)`?\s*\)?$/i;
+
+/** "sum(x) by region" means one row per region; a plain sum beside it means the whole table. */
+function groupedInline(steps: Step[]): Step[] | undefined {
+  const at = steps.findIndex((s) => s.op === "summarize" && Object.values(s.set).some((v) => BY.test(v.trim())));
+  if (at < 0) return undefined;
+  const step = steps[at] as Extract<Step, { op: "summarize" }>;
+  const by = new Set(step.by ?? []);
+  const grouped: Record<string, string> = {};
+  const whole: Record<string, string> = {};
+  for (const [name, source] of Object.entries(step.set)) {
+    const m = BY.exec(source.trim());
+    if (m) {
+      by.add(m[2]);
+      grouped[name] = m[1];
+    } else whole[name] = source;
+  }
+  const rest: Record<string, string> = {};
+  if (step.by?.length) Object.assign(grouped, whole);
+  else
+    for (const [name, source] of Object.entries(whole)) {
+      const same = Object.entries(grouped).find(([, g]) => g === source);
+      if (!same || !/^(sum|count)\(/.test(source)) return undefined;
+      rest[name] = `sum(${same[0]})`;
+    }
+  for (const b of by) delete grouped[b];
+  const next: Step[] = [{ ...step, by: [...by], set: grouped }];
+  if (Object.keys(rest).length) next.push({ op: "derive", set: rest });
+  return [...steps.slice(0, at), ...next, ...steps.slice(at + 1)];
+}
+
+/**
+ * The biggest value of a group next to "some" name from the group is two
+ * different rows glued together. The row that holds the value is what is meant.
+ */
+function wholeRow(steps: Step[], columns: string[]): Step[] | undefined {
+  const at = steps.findIndex((s) => s.op === "summarize" && !!s.by?.length);
+  if (at < 0) return undefined;
+  const step = steps[at] as Extract<Step, { op: "summarize" }>;
+  const entries = Object.entries(step.set);
+  const peak = entries.filter(([, v]) => /^(max|min)\(\s*(?:num\()?\s*`?[\w ]+`?\s*\)?\s*\)$/i.test(v.trim()));
+  if (peak.length !== 1 || entries.length < 2 || !columns.includes(peak[0][0])) return undefined;
+  const others = entries.filter((e) => e !== peak[0]);
+  if (!others.every(([name, v]) => columns.includes(name) && !/\b(sum|count|count_distinct|mean|median|list)\(/i.test(v))) return undefined;
+  const [, way, value] = /^(max|min)\((.*)\)$/i.exec(peak[0][1].trim())!;
+  return [
+    ...steps.slice(0, at),
+    { op: "sort", by: [`${value}${way.toLowerCase() === "max" ? " desc" : ""}`] },
+    { op: "dedupe", by: step.by!, keep: "first" },
+    ...steps.slice(at + 1),
+  ];
+}
+
 /** Corrections that need no diagnosis: applied to every draft before it is checked. */
 export function repairDraft(input: Recipe, ctx: RepairContext): Repaired {
   const notes: string[] = [];
@@ -298,6 +351,12 @@ export function repairDraft(input: Recipe, ctx: RepairContext): Repaired {
     const inputs = recipe.inputs.filter((i) => i.slot === first || used.has(i.slot));
     note({ ...recipe, inputs: [...inputs.filter((i) => i.slot === first), ...inputs.filter((i) => i.slot !== first)] }, "reads only the inputs it uses");
   }
+
+  const inline = groupedInline(recipe.steps);
+  if (inline) note({ ...recipe, steps: inline }, "grouped the rows as the total's wording says");
+  const firstSummary = recipe.steps.findIndex((s) => s.op === "summarize" && !!s.by?.length);
+  const row = firstSummary < 0 ? undefined : wholeRow(recipe.steps, columnsBefore(recipe, ctx.tables).before[firstSummary] ?? []);
+  if (row) note({ ...recipe, steps: row }, "keeps the whole row that holds the highest or lowest value, instead of mixing rows");
 
   // Steps that restate the output: a join or derive naming an operation.
   const slots = new Set(recipe.inputs.map((i) => i.slot));

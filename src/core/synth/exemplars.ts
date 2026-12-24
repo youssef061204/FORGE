@@ -12,6 +12,8 @@ export type Exemplar = {
   recipe: Recipe;
   /** Expected text of the first output file, checked by tests. */
   expect: string;
+  /** The moment the example is run at, when it depends on the clock. */
+  now?: string;
   source?: "builtin" | "learned";
 };
 
@@ -306,20 +308,6 @@ export const EXEMPLARS: Exemplar[] = [
       outputs: [{ kind: "file", name: "temps-f.csv", format: "csv" }],
     },
     expect: "station,celsius,f\nN1,21.5,70.7\nN2,-3,26.6\n",
-  },
-  {
-    id: "orders-split-email-domain",
-    request: "From signups.csv, count signups per email domain (the part after @), lowercase, and save domains.json.",
-    files: csv("signups", "signups.csv", "user,email\nu1,a@Mail.test\nu2,b@corp.test\nu3,c@mail.test\n"),
-    recipe: {
-      inputs: [{ slot: "signups", format: "csv" }],
-      steps: [
-        { op: "derive", set: { domain: "lower(split_part(email, '@', 2))" } },
-        { op: "summarize", by: ["domain"], set: { signups: "count()" } },
-      ],
-      outputs: [{ kind: "file", name: "domains.json", format: "json", shape: { map: { key: "domain", value: "signups" } } }],
-    },
-    expect: '{\n  "mail.test": 2,\n  "corp.test": 1\n}\n',
   },
   {
     id: "rides-weekday",
@@ -669,26 +657,129 @@ export const EXEMPLARS: Exemplar[] = [
     },
     expect: '[\n  {\n    "id": "r1",\n    "status": "flagged"\n  }\n]\n',
   },
+  // ---- time ----------------------------------------------------------------
   {
-    id: "donor-thanks-drafts",
-    request: "Draft a thank-you note to every donor in donors.csv who gave more than 100, addressed to their email.",
-    files: csv("donors", "donors.csv", "name,email,gift\nIrene,irene@mail.test,250\nPavel,pavel@mail.test,40\n"),
+    id: "library-late-returns",
+    request: "Which borrowed books should already be back? Put borrower, title and how many days late in late.csv.",
+    files: csv("borrowed", "borrowed.csv", "borrower,title,return_by,returned\nIda,Circe,2027-04-28,no\nTom,Dune,2027-05-06,no\nLea,Emma,2027-04-20,yes\nSam,Ulysses,2027-05-03,no\n"),
     recipe: {
-      inputs: [{ slot: "donors", format: "csv" }],
-      steps: [{ op: "filter", where: "num(gift) > 100" }],
-      outputs: [{ kind: "action", op: "mail.draft", args: { to: "email", subject: "'Thank you'", body: "concat('Dear ', name, ', thank you for your gift.')" } }],
+      inputs: [{ slot: "borrowed", format: "csv" }],
+      steps: [
+        { op: "filter", where: "not bool(returned) and days_until(return_by) < 0" },
+        { op: "derive", set: { days_late: "-days_until(return_by)" } },
+        { op: "select", columns: ["borrower", "title", "days_late"] },
+      ],
+      outputs: [{ kind: "file", name: "late.csv", format: "csv" }],
     },
-    expect: '[\n  {\n    "to": "irene@mail.test",\n    "subject": "Thank you",\n    "body": "Dear Irene, thank you for your gift."\n  }\n]\n',
+    expect: "borrower,title,days_late\nIda,Circe,6\nSam,Ulysses,1\n",
+    now: "2027-05-04T09:00:00Z",
   },
   {
-    id: "orders-total-to-chat",
-    request: "Post the number of orders and their total value from orders.csv to the team channel as one message.",
-    files: csv("orders", "orders.csv", "order,value\n1,20\n2,35\n3,5\n"),
+    id: "rehearsal-clashes",
+    request: "Find rehearsals in the same hall whose times collide and write each colliding pair to clashes.csv as first and second.",
+    files: csv("rehearsals", "rehearsals.csv", "group,hall,from,to\nChoir,Oak,2027-05-04T18:00Z,2027-05-04T19:30Z\nBand,Oak,2027-05-04T19:00Z,2027-05-04T20:00Z\nDance,Elm,2027-05-04T19:00Z,2027-05-04T20:00Z\n"),
     recipe: {
-      inputs: [{ slot: "orders", format: "csv" }],
-      steps: [{ op: "summarize", set: { n: "count()", total: "sum(num(value))" } }],
-      outputs: [{ kind: "action", op: "chat.post", args: { text: "concat(n, ' orders worth ', total)" } }],
+      inputs: [{ slot: "rehearsals", format: "csv" }],
+      steps: [
+        { op: "overlaps", start: "from", end: "to", by: ["hall"], pairs: true },
+        { op: "derive", set: { first: "group", second: "other_group" } },
+        { op: "select", columns: ["first", "second"] },
+      ],
+      outputs: [{ kind: "file", name: "clashes.csv", format: "csv" }],
     },
-    expect: '[\n  {\n    "text": "3 orders worth 60"\n  }\n]\n',
+    expect: "first,second\nChoir,Band\n",
+    now: "2027-05-04T09:00:00Z",
+  },
+  {
+    id: "tomorrow-shifts-remind",
+    request: "Remind me the day before each volunteer shift, with the place and start time. One reminder per shift.",
+    files: csv("volunteer_shifts", "volunteer-shifts.json", '[{"id":"s1","place":"Food bank","starts":"2027-05-05T08:30:00Z"},{"id":"s2","place":"Shelter","starts":"2027-05-07T10:00:00Z"}]'),
+    recipe: {
+      inputs: [{ slot: "volunteer_shifts", format: "json" }],
+      steps: [
+        { op: "filter", where: "days_until(starts) == 1" },
+        { op: "unseen", by: ["id"] },
+      ],
+      outputs: [{ kind: "action", op: "notify.send", args: { text: "concat(place, ' tomorrow at ', time_of_day(starts))" } }],
+    },
+    expect: '[\n  {\n    "text": "Food bank tomorrow at 08:30"\n  }\n]\n',
+    now: "2027-05-04T09:00:00Z",
+  },
+  {
+    id: "agenda-minutes-per-day",
+    request: "Add up how many minutes of lessons I teach on each date and save load.json, date to minutes.",
+    files: csv("lessons", "lessons.json", '[{"pupil":"Ana","begins":"2027-05-04T09:00:00Z","ends":"2027-05-04T09:45:00Z"},{"pupil":"Bo","begins":"2027-05-04T11:00:00Z","ends":"2027-05-04T12:00:00Z"},{"pupil":"Cy","begins":"2027-05-05T09:00:00Z","ends":"2027-05-05T09:30:00Z"}]'),
+    recipe: {
+      inputs: [{ slot: "lessons", format: "json" }],
+      steps: [
+        { op: "derive", set: { day: "date(begins)", minutes: "minutes_between(begins, ends)" } },
+        { op: "summarize", by: ["day"], set: { minutes: "sum(minutes)" } },
+      ],
+      outputs: [{ kind: "file", name: "load.json", format: "json", shape: { map: { key: "day", value: "minutes" } } }],
+    },
+    expect: '{\n  "2027-05-04": 105,\n  "2027-05-05": 30\n}\n',
+  },
+  {
+    id: "standing-order-dates",
+    request: "Expand each standing order into its monthly payment dates up to the end of July and list them in payments.csv.",
+    files: csv("standing", "standing.csv", "payee,first_payment\nGym,2027-05-15\nRent,2027-06-01\n"),
+    recipe: {
+      inputs: [{ slot: "standing", format: "csv" }],
+      steps: [
+        { op: "occurrences", start: "first_payment", every: "'month'", until: "'2027-07-31'", into: "date" },
+        { op: "select", columns: ["payee", "date"] },
+      ],
+      outputs: [{ kind: "file", name: "payments.csv", format: "csv" }],
+    },
+    expect: "payee,date\nGym,2027-05-15\nGym,2027-06-15\nGym,2027-07-15\nRent,2027-06-01\nRent,2027-07-01\n",
+  },
+  {
+    id: "parcels-quiet-for-days",
+    request: "Flag parcels with no scan in the past 48 hours. Save stuck.json as a list of tracking codes.",
+    files: csv("parcels", "parcels.json", '[{"code":"P1","last_scan":"2027-05-01T10:00:00Z"},{"code":"P2","last_scan":"2027-05-04T07:00:00Z"}]'),
+    recipe: {
+      inputs: [{ slot: "parcels", format: "json" }],
+      steps: [{ op: "filter", where: "minutes_until(last_scan) < -48 * 60" }],
+      outputs: [{ kind: "file", name: "stuck.json", format: "json", shape: { values: "code" } }],
+    },
+    expect: '[\n  "P1"\n]\n',
+    now: "2027-05-04T09:00:00Z",
+  },
+  {
+    id: "clubs-loudest-member",
+    request: "For every club keep only the member with the most points: champions.csv with club, member, points.",
+    files: csv("scores", "scores.csv", "club,member,points\nChess,Ann,12\nGo,Raj,7\nChess,Lin,30\nGo,Mia,9\n"),
+    recipe: {
+      inputs: [{ slot: "scores", format: "csv" }],
+      steps: [
+        { op: "sort", by: ["num(points) desc"] },
+        { op: "dedupe", by: ["club"], keep: "first" },
+        { op: "select", columns: ["club", "member", "points"] },
+      ],
+      outputs: [{ kind: "file", name: "champions.csv", format: "csv" }],
+    },
+    expect: "club,member,points\nChess,Lin,30\nGo,Mia,9\n",
+  },
+  {
+    id: "guests-directions-drafts",
+    request: "Prepare a draft with directions for the guests in rsvp.csv who are coming by car, greeting them by first name.",
+    files: csv("rsvp", "rsvp.csv", "first,contact,travel\nIrene,irene@mail.test,car\nPavel,pavel@mail.test,train\n"),
+    recipe: {
+      inputs: [{ slot: "rsvp", format: "csv" }],
+      steps: [{ op: "filter", where: "lower(travel) == 'car'" }],
+      outputs: [{ kind: "action", op: "mail.draft", args: { to: "contact", subject: "'Directions'", body: "concat('Hello ', first, ', parking is behind the hall.')" } }],
+    },
+    expect: '[\n  {\n    "to": "irene@mail.test",\n    "subject": "Directions",\n    "body": "Hello Irene, parking is behind the hall."\n  }\n]\n',
+  },
+  {
+    id: "steps-week-to-chat",
+    request: "Tell our walking group in chat how far we got: summed kilometres and how many walks, from walks.csv.",
+    files: csv("walks", "walks.csv", "walker,km\nJo,4\nMax,7\nJo,3\n"),
+    recipe: {
+      inputs: [{ slot: "walks", format: "csv" }],
+      steps: [{ op: "summarize", set: { walks: "count()", km: "sum(num(km))" } }],
+      outputs: [{ kind: "action", op: "chat.post", args: { text: "concat(km, ' km in ', walks, ' walks')" } }],
+    },
+    expect: '[\n  {\n    "text": "14 km in 3 walks"\n  }\n]\n',
   },
 ];

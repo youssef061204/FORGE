@@ -61,6 +61,16 @@ function expressionsOf(recipe: Recipe): string[] {
 const shown = (r: Row): Row => Object.fromEntries(Object.entries(r).slice(0, 8));
 const squash = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
+/** The first output file, when the program runs. */
+function base0(plan: Plan, inputs: Inputs, now: string): { columns: string[]; rows: Row[] } | undefined {
+  try {
+    const o = runPlan(plan, inputs, { now, workLimit: 2_000_000 }).outputs.find((x) => x.kind === "file");
+    return o && o.kind === "file" ? o.table : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function findCounterexamples(args: { request: string; intent: TypedIntent; recipe: Recipe; plan: Plan; inputs: Inputs; now: string }): (PropertyResult & { example?: Counterexample })[] {
   const { request, intent, recipe, plan, inputs, now } = args;
   const results: (PropertyResult & { example?: Counterexample })[] = [];
@@ -112,6 +122,55 @@ export function findCounterexamples(args: { request: string; intent: TypedIntent
     } catch {
       /* the run itself is reported by its own check */
     }
+  }
+
+  // Wording the request spells out, such as '<name> is low', is an exact format.
+  const templates = [...request.matchAll(/(['"\u2018\u201c])([^'"\u2018\u2019\u201c\u201d]*<[a-z_][\w ]*>[^'"\u2018\u2019\u201c\u201d]*)['"\u2019\u201d]/gi)].map((m) => m[2]);
+  if (templates.length && recipe.outputs.some((o) => o.kind === "action")) {
+    try {
+      const calls = runPlan(plan, inputs, { now, workLimit: 2_000_000 }).outputs.flatMap((o) => (o.kind === "action" ? o.calls : []));
+      const cells = new Set(Object.values(inputs).flatMap((t) => t.rows.flatMap((r) => Object.values(r).map((v) => String(v)))));
+      const columns = Object.values(inputs).flatMap((t) => t.columns);
+      for (const template of templates) {
+        const names = [...template.matchAll(/<([^>]+)>/g)].map((m) => m[1]);
+        const shape = new RegExp(`^${template.split(/<[^>]+>/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.+?)")}$`);
+        const wrong = calls.find((c) => {
+          const texts = Object.values(c.args).filter((v): v is string => typeof v === "string");
+          return !texts.some((t) => {
+            const m = shape.exec(t);
+            return !!m && names.every((n, i) => !columns.includes(n) || cells.has(m[i + 1]));
+          });
+        });
+        if (wrong) {
+          const parts = template.split(/(<[^>]+>)/).filter(Boolean).map((p) => (/^<.+>$/.test(p) ? p.slice(1, -1) : `'${p.replace(/'/g, "\\'")}'`));
+          results.push({ name: "Uses the wording asked for", passed: false, fatal: true, detail: `the request asks for "${template}", but a call says ${JSON.stringify(Object.values(wrong.args)[0] ?? "").slice(0, 80)}`, hint: `write concat(${parts.join(", ")})` });
+        }
+      }
+    } catch {
+      /* the run itself is reported by its own check */
+    }
+  }
+
+  // Splitting a value into parts must not lose any of it.
+  if (/\bsplit\b/i.test(request)) {
+    const file = base0(plan, inputs, now);
+    for (const t of Object.values(inputs))
+      for (const c of t.columns) {
+        if (!file || file.columns.includes(c) || file.rows.length !== t.rows.length) continue;
+        const words = (v: unknown) => String(v ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+        const share = t.rows.filter((r, i) => words(r[c]).length > 1 && words(r[c]).some((w) => Object.values(file.rows[i]).flatMap(words).includes(w))).length;
+        if (share < t.rows.length / 2) continue;
+        const i = t.rows.findIndex((r, j) => words(r[c]).some((w) => !Object.values(file.rows[j]).flatMap(words).includes(w)));
+        if (i >= 0)
+          results.push({
+            name: `Splitting ${c} keeps every word`,
+            passed: false,
+            fatal: false,
+            detail: `${JSON.stringify(t.rows[i][c])} becomes ${JSON.stringify(Object.values(file.rows[i]))}`,
+            hint: "the parts together must hold the whole value; everything before the final word is trim(regex_replace(x, '[^ ]+$', ''))",
+            example: { change: "a longer value", before: shown(t.rows[i]), after: shown(file.rows[i]), outcome: "part of the value is lost" },
+          });
+      }
   }
 
   // A column the request names must matter to the result.
