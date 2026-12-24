@@ -50,6 +50,8 @@ export type CrucibleOptions = {
   budgetMs?: number;
   concurrency?: number;
   maxRepairs?: number;
+  /** Finish every draft even when three already agree. Used to collect drafts for study. */
+  exhaustive?: boolean;
   exemplars?: Exemplar[];
   tools?: InstalledTool[];
   lastToolId?: string;
@@ -604,7 +606,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     // Early exit counts only drafts that produce something on the real data:
     // three drafts agreeing on an empty result is not evidence of anything.
     const productive = members.filter((m) => !candidates.find((x) => x.id === m.id)?.emptyOnReal);
-    if (settled(clusterize(productive))) controller.abort();
+    if (!options.exhaustive && settled(clusterize(productive))) controller.abort();
   };
 
   const concurrency = Math.max(1, Math.min(options.concurrency ?? 2, K));
