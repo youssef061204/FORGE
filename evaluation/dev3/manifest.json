@@ -1,0 +1,7 @@
+{
+  "tasks": 2156,
+  "families": 49,
+  "variations": 44,
+  "sha256": "76b1cbed0ba751fb87ce26e39310607c8737ec63ecce5d259039450f3dc80576",
+  "purpose": "development of the candidate selector; never a published benchmark"
+}
