@@ -88,6 +88,8 @@ describe("build, approve, run, revoke", () => {
   it("refuses files outside an exact-file grant", async () => {
     const contacts = SAMPLES.find((s) => s.id === "contacts")!;
     const file = repo.addFile(contacts.file.name, "csv", contacts.file.text);
+    // The same request would otherwise reuse the tool installed above.
+    for (const t of builds.installedTools()) builds.revoke(t.toolId);
     const other = repo.addFile("other.csv", "csv", contacts.file.text);
     const id = await builds.start({ request: contacts.requests[0].text, fileIds: [file.id] });
     await finished(id);

@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { textTemplate } from "../../src/core/synth/crucible";
+import { argument } from "../../src/core/synth/repair";
 import { undefinedJudgment } from "../../src/core/synth/route";
 
 describe("action argument repair", () => {
   it("quotes prose and turns {column} templates into concat()", () => {
-    expect(textTemplate("Low Moisture Alert")).toBe("'Low Moisture Alert'");
-    expect(textTemplate("Plant: {name} is dry")).toBe("concat('Plant: ', name, ' is dry')");
-    expect(textTemplate("{odd col}!")).toBe("concat(`odd col`, '!')");
+    expect(argument("Low Moisture Alert")).toBe("'Low Moisture Alert'");
+    expect(argument("Plant: {name} is dry")).toBe("concat('Plant: ', name, ' is dry')");
+    expect(argument("{odd col}!")).toBe("concat(`odd col`, '!')");
   });
   it("leaves valid expressions alone", () => {
-    expect(textTemplate("concat('a', b)")).toBe("concat('a', b)");
-    expect(textTemplate("title")).toBe("title");
+    expect(argument("concat('a', b)")).toBe("concat('a', b)");
+    expect(argument("title")).toBe("title");
   });
 });
 
