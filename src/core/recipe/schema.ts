@@ -152,7 +152,7 @@ export type Recipe = z.infer<typeof recipeSchema>;
 export const RECIPE_VERSION = "forge-recipe/1";
 
 /** JSON Schema given to the model so structure is guaranteed by grammar. */
-export function recipeJsonSchema(slots?: string[], actions?: string[]): Record<string, unknown> {
+export function recipeJsonSchema(slots?: string[], actions?: string[], limits: { steps?: StepOp[]; maxSteps?: number } = {}): Record<string, unknown> {
   const str = { type: "string" };
   const strMap = { type: "object", additionalProperties: str };
   const strList = { type: "array", items: str };
@@ -199,8 +199,9 @@ export function recipeJsonSchema(slots?: string[], actions?: string[]): Record<s
             step("unseen", { by: strList }, ["by"]),
             step("overlaps", { start: str, end: str, by: strList, pairs: { type: "boolean" } }, ["start", "end"]),
             step("occurrences", { start: str, every: str, until: str, into: str }, ["start", "every", "until"]),
-          ],
+          ].filter((s) => !limits.steps || limits.steps.includes(s.properties.op.const as StepOp)),
         },
+        ...(limits.maxSteps ? { maxItems: limits.maxSteps } : {}),
       },
       outputs: {
         type: "array",

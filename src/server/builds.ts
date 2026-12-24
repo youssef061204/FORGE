@@ -58,6 +58,8 @@ export class BuildService {
     if (!this.connectors) return [];
     const ops = this.connectors.connectedOperations().filter((o) => o.kind === "read");
     const words = new Set<string>(lexicalNeeds(request));
+    // Creating events or sending mail doesn't need to read what is already there.
+    const writesOnly = (p: string) => !words.has(p) && [...words].some((w) => w.split(".")[0] === p.split(".")[0]);
     const lower = request.toLowerCase();
     // The service or the thing it lists, named in the request ("helpdesk", "tickets").
     const named = (opId: string) =>
@@ -65,7 +67,7 @@ export class BuildService {
         .split(".")
         .map((t) => t.toLowerCase().replace(/ies$/, "y").replace(/s$/, ""))
         .some((stem) => stem.length >= 3 && new RegExp(`\\b${stem.replace(/[^a-z0-9]/g, "")}`).test(lower));
-    const wanted = ops.filter((o) => attached.includes(o.id) || (o.provides ?? []).some((p) => words.has(p as never)) || (o.provides ?? []).some((p) => FAMILY_WORDS[p]?.test(lower)) || named(o.id));
+    const wanted = ops.filter((o) => attached.includes(o.id) || (o.provides ?? []).some((p) => words.has(p as never)) || (!(o.provides ?? []).some(writesOnly) && ((o.provides ?? []).some((p) => FAMILY_WORDS[p]?.test(lower)) || named(o.id))));
     const out: { name: string; format: Format; text: string; source: string }[] = [];
     for (const op of wanted.slice(0, 6)) {
       try {

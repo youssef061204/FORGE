@@ -14,6 +14,9 @@ export type Route = "SYNTHESIZE" | "REUSE" | "EXTEND" | "CONNECT" | "CLARIFY" | 
 export type RejectStage = "schema" | "parse" | "type" | "budget" | "runtime" | "property" | "example" | "differential";
 export type CheckKind = "type" | "property" | "fuzz" | "differential" | "example" | "replay";
 
+/** One changed row and what it did, or failed to do, to the result. */
+export type Counterexample = { change: string; before: Row; after: Row; outcome: string };
+
 export type InputRef = { slot: string; name: string; format: string; rows: number; bytes: number };
 export type PreviewTable = { columns: string[]; rows: Row[]; total: number; lineage?: number[][] };
 export type FilePreview = { name: string; format: string; bytes: number; text: string; table: PreviewTable };
@@ -67,7 +70,7 @@ type EventBody =
       hint?: string;
     }
   | { t: "candidate.executed"; id: string; fingerprint: string; ms: number; outputs: string[] }
-  | { t: "check.result"; id?: string; kind: CheckKind; name: string; passed: boolean; detail?: string }
+  | { t: "check.result"; id?: string; kind: CheckKind; name: string; passed: boolean; detail?: string; example?: Counterexample }
   | { t: "consensus.formed"; clusters: Cluster[]; winner?: string; agreement: string; total: number }
   | { t: "ambiguity.found"; question: string; input: Record<string, PreviewTable>; options: AmbiguityOption[] }
   | { t: "ambiguity.resolved"; cluster: string; candidate: string }

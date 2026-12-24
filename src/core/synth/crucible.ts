@@ -9,7 +9,7 @@
 import { decode, formatFromName, sniffFormat, type Format } from "../codec";
 import type { CapabilityId } from "../contracts/capabilities";
 import { defaultGrants, passportFor } from "../contracts/passport";
-import type { AmbiguityOption, BuildEventBody, Example, FilePreview, PreviewTable, StepPreview } from "../events/types";
+import type { AmbiguityOption, BuildEventBody, Counterexample, Example, FilePreview, PreviewTable, StepPreview } from "../events/types";
 import { digest } from "../hash";
 import { profileTable, schemaOf, type TableProfile } from "../profile";
 import { RecipeError, formatDiagnostic, type Diagnostic } from "../recipe/diagnostics";
@@ -24,9 +24,13 @@ import { EXEMPLARS, type Exemplar } from "./exemplars";
 import { parseRecipeText, extractJson } from "./normalize";
 import { alignShapes } from "./align";
 import { DRAFT_SYSTEM, INTENT_SCHEMA, OUTPUT_SHAPES, type OutputShape, INTENT_SYSTEM, draftPrompt, exemplarBlock, intentPrompt, repairPrompt, type DraftContext } from "./prompt";
-import { decideRoute, findExtendTarget, requestKey } from "./route";
+import { changesTool, decideRoute, findExtendTarget, requestKey } from "./route";
+import { allowedSteps, readIntent } from "./intent";
+import { findReusable } from "./reuse";
+import { repairDraft, repairFrom, type Repaired } from "./repair";
+import { findCounterexamples } from "../verify/counterexamples";
 import { recipeJsonSchema } from "../recipe/schema";
-import { isPlainName, parseExpr, printName, quoteText } from "../recipe/expr";
+import { parseExpr } from "../recipe/expr";
 import { actionSpec, type ConnectorOperation } from "../contracts/connector";
 import { firstError } from "../contracts/json-schema";
 import { parseSchedule, type Schedule } from "./schedule";
@@ -80,6 +84,7 @@ export type Candidate = {
   executed: boolean;
   shapeMismatch?: boolean;
   emptyOnReal?: boolean;
+  ignoresColumn?: boolean;
 };
 
 export type CrucibleResult = {
@@ -103,27 +108,6 @@ export type CrucibleResult = {
 };
 
 const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
-
-const ONCE_WORDS = /\b(once|new|newly|haven'?t|have not|not yet|already|again|unseen|first time|each time|whenever)\b/i;
-
-/** "Plant {name} is dry" -> concat('Plant ', name, ' is dry'); valid expressions are left alone. */
-export function textTemplate(source: string): string {
-  try {
-    parseExpr(source);
-    return source;
-  } catch {
-    const parts: string[] = [];
-    let rest = source;
-    for (const m of source.matchAll(/\{\s*([^{}]*?)\s*\}/g)) {
-      const at = rest.indexOf(m[0]);
-      if (at > 0) parts.push(quoteText(rest.slice(0, at)));
-      if (m[1]) parts.push(isPlainName(m[1]) ? m[1] : printName(m[1]));
-      rest = rest.slice(at + m[0].length);
-    }
-    if (rest) parts.push(quoteText(rest));
-    return parts.length === 1 ? parts[0] : `concat(${parts.join(", ")})`;
-  }
-}
 
 export function slotName(fileName: string, taken: Set<string>): string {
   let base = fileName.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
@@ -226,10 +210,17 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
 
   // ---- exact reuse needs no model ---------------------------------------
   const tools = options.tools ?? [];
+  const typed = readIntent(request, { files: files.length });
+  const vocabulary = new Set<string>();
+  for (const t of Object.values(tables)) {
+    for (const c of t.columns) for (const w of c.toLowerCase().split(/[^a-z]+/)) vocabulary.add(w);
+    for (const r of t.rows.slice(0, 500)) for (const v of Object.values(r)) if (typeof v === "string" && v.length <= 24) vocabulary.add(v.toLowerCase());
+  }
   const key = requestKey(request);
-  const reuse = tools.find(
+  const exact = tools.find(
     (t) => t.requestKey === key && (files.length === 0 || t.slots.every((s) => files.some((f) => f.slot === s && t.columns[s]?.every((c) => tables[f.slot].columns.includes(c))))),
   );
+  const reuse = exact ?? (changesTool(request) ? undefined : findReusable(request, tools.map((t) => ({ ...t, request: t.requestKey })), files.map((f) => f.name)));
   if (reuse) {
     const decision = decideRoute({ request, modelNeeds: [], feasible: true, missing: "", files: files.length, enabled: options.enabled, reuse: { toolId: reuse.toolId, name: reuse.name } });
     emit({ t: "route.decided", route: decision.route, reason: decision.reason, toolId: decision.toolId, missing: decision.missing });
@@ -284,6 +275,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     enabled: options.enabled,
     extend,
     question: intent.question,
+    vocabulary,
   });
   emit({ t: "route.decided", route: decision.route, reason: decision.reason, missing: decision.missing, toolId: decision.toolId, question: decision.question });
   if (decision.route === "CONNECT") return end("connect", { route: "CONNECT", intent, reason: decision.reason });
@@ -319,7 +311,14 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     examples: examples.map((e) => `For input ${JSON.stringify(Object.fromEntries(Object.entries(e.input).map(([k, t]) => [k, t.rows])))} the file ${e.output} must be ${JSON.stringify(e.expected)}`),
   };
   const prompt = draftPrompt(draftCtx);
-  const schema = recipeJsonSchema(files.map((f) => f.slot), specs.map((a) => a.op));
+  const schema = recipeJsonSchema(files.map((f) => f.slot), specs.map((a) => a.op), {
+    steps: allowedSteps(request, typed, {
+      count: files.length,
+      text: files.some((f) => f.format === "text"),
+      lists: Object.values(tables).some((t) => t.rows.slice(0, 50).some((r) => Object.values(r).some((v) => Array.isArray(v)))),
+    }),
+    maxSteps: 9,
+  });
   const inputNames = files.map((f) => f.name);
   const realInputs: Inputs = { ...tables };
   const variants = [...makeVariants(realInputs), ...fuzzInputs(realInputs)];
@@ -380,9 +379,6 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
       delete i.source;
       if (files.find((f) => f.slot === i.slot)?.source) delete i.path;
     }
-    // Host repair: an action argument written as prose or a {column} template
-    // becomes the equivalent concat(); the English and every check see the result.
-    for (const o of c.recipe.outputs) if (o.kind === "action") for (const [k, v] of Object.entries(o.args)) o.args[k] = textTemplate(v);
     // Host repair: a trailing derive that spells out an operation ("op"/"action"/"args"
     // columns) is the model restating its action output; the output already says it.
     while (c.recipe.outputs.some((o) => o.kind === "action")) {
@@ -396,9 +392,13 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
       const kept = c.recipe.outputs.filter((o) => o.kind !== "file" || named.has(o.name.toLowerCase()));
       if (kept.length) c.recipe.outputs = kept;
     }
-    // "unseen" means act on each item once; without such wording it is dropped.
-    if (!ONCE_WORDS.test(request)) c.recipe.steps = c.recipe.steps.filter((s) => s.op !== "unseen");
-    emit({ t: "candidate.parsed", id: c.id, recipe: parsed.recipe, english: englishRecipe(parsed.recipe, (s) => tables[s]?.columns ?? []).map((l) => l.text) });
+    const say = (recipe: Recipe) => emit({ t: "candidate.parsed", id: c.id, recipe, english: englishRecipe(recipe, (s) => tables[s]?.columns ?? []).map((l) => l.text) });
+    const applied = (notes: string[]) => {
+      for (const note of notes) emit({ t: "check.result", id: c.id, kind: "property", name: "Host repair", passed: true, detail: note });
+    };
+    say(c.recipe);
+    const fixed = repairDraft(c.recipe, { request, intent: typed, tables, actions: specs.map((a) => a.op) });
+    let draft: Recipe = fixed.recipe;
     let inputs: Inputs;
     try {
       inputs = loadInputs(parsed.recipe, files);
@@ -407,30 +407,34 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
       return false;
     }
     const schemas = Object.fromEntries(Object.entries(inputs).map(([k, t]) => [k, schemaOf(profileTable(t))]));
-    try {
-      c.plan = compileRecipe(parsed.recipe, schemas, compileOpts);
-    } catch (error) {
-      // Host repair: a column the output needs was dropped by a summarize with
-      // no "by"; group by it, which is the only reading that keeps it.
-      const fix = error instanceof RecipeError ? error.diagnostics.find((d) => d.fix)?.fix : undefined;
-      if (fix && fix.kind === "group-by") {
-        const steps = parsed.recipe.steps.map((s, i) => (i === fix.step && s.op === "summarize" ? { ...s, by: [...(s.by ?? []), fix.column] } : s));
-        try {
-          const repaired = { ...parsed.recipe, steps };
-          c.plan = compileRecipe(repaired, schemas, compileOpts);
-          c.recipe = repaired;
-          emit({ t: "check.result", id: c.id, kind: "property", name: "Host repair: group by", passed: true, detail: `step ${fix.step + 1} now groups by ${fix.column}, which the output needs` });
-          emit({ t: "candidate.parsed", id: c.id, recipe: repaired, english: englishRecipe(repaired, (s) => tables[s]?.columns ?? []).map((l) => l.text) });
-        } catch {
-          /* the fix didn't compile; report the original problem */
-        }
+    // Compile and try the draft, applying at most a few single-reading corrections.
+    const notes = [...fixed.notes];
+    for (let round = 0; ; round++) {
+      let problem: { stage: string; diagnostics: Diagnostic[] };
+      try {
+        c.plan = compileRecipe(draft, schemas, compileOpts);
+        runPlan(c.plan, inputs, { now });
+        break;
+      } catch (error) {
+        if (error instanceof RecipeError) problem = { stage: error.diagnostics[0]?.code === "PARSE" ? "parse" : "type", diagnostics: error.diagnostics };
+        else if (error instanceof RecipeRuntimeError)
+          problem = { stage: error.code.endsWith("BUDGET") ? "budget" : "runtime", diagnostics: [{ code: error.code, where: error.step >= 0 ? `steps[${error.step}]` : "outputs", step: error.step >= 0 ? error.step : undefined, message: error.message.replace(/^step \d+: /, "") }] };
+        else throw error;
       }
-      if (c.plan) {
-        /* repaired */
-      } else if (error instanceof RecipeError) {
-        reject(c, error.diagnostics[0]?.code === "PARSE" ? "parse" : "type", error.diagnostics);
+      const next: Repaired | undefined = round < 5 ? repairFrom(draft, problem.diagnostics[0], tables, typed) : undefined;
+      if (!next || JSON.stringify(next.recipe) === JSON.stringify(draft)) {
+        c.recipe = draft;
+        applied(notes);
+        reject(c, problem.stage, problem.diagnostics);
         return false;
-      } else throw error;
+      }
+      draft = next.recipe;
+      notes.push(...next.notes);
+    }
+    c.recipe = draft;
+    if (notes.length) {
+      applied(notes);
+      say(draft);
     }
     if (!c.plan || !c.recipe) return false;
     const aligned = alignShapes(c.recipe, c.plan, intentShapes);
@@ -441,21 +445,14 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
       emit({ t: "candidate.parsed", id: c.id, recipe: aligned.recipe, english: englishRecipe(aligned.recipe, (s) => tables[s]?.columns ?? []).map((l) => l.text) });
     }
     const recipe = c.recipe;
-    try {
-      runPlan(c.plan, inputs, { now });
-    } catch (error) {
-      if (error instanceof RecipeRuntimeError) {
-        reject(c, error.code.endsWith("BUDGET") ? "budget" : "runtime", [{ code: error.code, where: `steps[${error.step}]`, step: error.step, message: error.message.replace(/^step \d+: /, "") }]);
-        return false;
-      }
-      throw error;
-    }
     for (const ex of examples)
       if (!matchesExample(c.plan, ex, now)) {
         reject(c, "example", [{ code: "EXAMPLE", where: "outputs", message: `does not reproduce the confirmed example for ${ex.output}` }], "make the result match the confirmed example exactly");
         return false;
       }
     const props = checkProperties({ request, recipe, plan: c.plan, inputs, inputNames, profiles, variants, now, intentShapes });
+    const attempts = findCounterexamples({ request, intent: typed, recipe, plan: c.plan, inputs, now });
+    props.push(...attempts);
     // Every proposed call on the real data must satisfy the operation's own schema.
     try {
       const real = runPlan(c.plan, inputs, { now, workLimit: 2_000_000 });
@@ -481,13 +478,16 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     } catch {
       /* runtime errors are reported by the run itself */
     }
-    for (const p of props) emit({ t: "check.result", id: c.id, kind: "property", name: p.name, passed: p.passed, detail: p.detail });
+    for (const p of props) emit({ t: "check.result", id: c.id, kind: "property", name: p.name, passed: p.passed, detail: p.detail, ...("example" in p && p.example ? { example: p.example as Counterexample } : {}) });
     // A shape disagreement with the intent reading is worth a repair while
     // the budget lasts; after that the candidate stays, ranked lower.
     const shapeMiss = props.find((p) => !p.passed && p.name.startsWith("Shape matches"));
     if (shapeMiss) c.shapeMismatch = true;
     if (props.some((p) => !p.passed && p.name.endsWith("has rows on your data"))) c.emptyOnReal = true;
-    const fatal = props.find((p) => !p.passed && p.fatal) ?? (shapeMiss && repairs < maxRepairs && c.attempt < 3 ? shapeMiss : undefined);
+    const ignored = attempts.find((p) => !p.passed && !p.fatal);
+    if (ignored) c.ignoresColumn = true;
+    const soft = repairs < maxRepairs && c.attempt < 3 ? (shapeMiss ?? ignored) : undefined;
+    const fatal = props.find((p) => !p.passed && p.fatal) ?? soft;
     if (fatal) {
       reject(c, "property", [{ code: "PROPERTY", where: "", message: `${fatal.name}: ${fatal.detail ?? "failed"}`, hint: fatal.hint }], fatal.hint);
       return false;
@@ -625,7 +625,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
   // Prefer behavior that agrees with the separate intent reading of the output shape.
   // and that produces something on the user's data. Size breaks ties.
   const rep0 = (g: Group) => candidates.find((c) => c.id === g.members[0]);
-  const merit = (g: Group) => (rep0(g)?.shapeMismatch ? 0 : 2) + (rep0(g)?.emptyOnReal ? 0 : 1);
+  const merit = (g: Group) => (rep0(g)?.shapeMismatch ? 0 : 4) + (rep0(g)?.ignoresColumn ? 0 : 2) + (rep0(g)?.emptyOnReal ? 0 : 1);
   groups = [...groups].sort((a, b) => merit(b) - merit(a) || b.members.length - a.members.length);
   const attempted = candidates.filter((c) => !c.parent && c.stage !== "stopped").length;
   const verdict = decide(groups);
