@@ -139,6 +139,13 @@ export function englishStep(step: Step, known: Set<string> = new Set()): string 
       return `Add the rows of ${step.with} underneath.`;
     case "unseen":
       return `Keep only rows whose ${list(step.by.map((b) => safeExpr(b)))} it hasn't handled in an earlier run.`;
+    case "overlaps": {
+      const same = step.by?.length ? ` with the same ${list(step.by.map((b) => safeExpr(b)))}` : "";
+      const span = `from ${safeExpr(step.start)} to ${safeExpr(step.end)}`;
+      return step.pairs ? `Pair up rows${same} whose times (${span}) overlap, one row per clash.` : `Keep only rows whose time (${span}) overlaps another row${same}.`;
+    }
+    case "occurrences":
+      return `Repeat each row for every date it falls on: starting ${safeExpr(step.start)}, repeating ${safeExpr(step.every)}, until ${safeExpr(step.until)}, as ${q(step.into ?? "occurs_on")}.`;
   }
 }
 
@@ -174,6 +181,8 @@ export function englishRecipe(recipe: Recipe, columnsOf?: (slot: string) => stri
     if (step.op === "derive") Object.keys(step.set).forEach((c) => known.add(c));
   });
   recipe.outputs.forEach((output, i) => lines.push({ kind: "output", index: i, text: englishOutput(output) }));
+  // Last, so step lines keep their positions.
+  if (recipe.zone) lines.push({ kind: "output", index: recipe.outputs.length, text: `Dates and times follow the clock of ${recipe.zone.replaceAll("_", " ")}.` });
   return lines;
 }
 

@@ -1,11 +1,13 @@
 /** The helper object emitted TypeScript calls: value semantics only, no step logic. */
 import { keyOf, type Json, type Row } from "../table";
 import { AGGREGATES, SCALARS } from "./functions";
+import { interval, occurrences, overlaps } from "./time";
 import { safeRegex, type SafeRegex } from "./regex";
 import { compare, equal, numberText, passes, sortCompare, toNumber, toText, ValueError } from "./values";
 
 export const helpers = {
   now: "1970-01-01T00:00:00.000Z",
+  zone: undefined as string | undefined,
   own: (r: Row, c: string): Json => (Object.hasOwn(r, c) ? r[c] : null),
   col(r: Row, path: string[]): Json {
     const joined = path.join(".");
@@ -41,10 +43,10 @@ export const helpers = {
   call(name: string, args: (() => Json)[]): Json {
     const f = SCALARS[name];
     if (!f) throw new ValueError(`unknown function ${name}`);
-    if (f.lazy) return f.lazy(args, { now: helpers.now });
+    if (f.lazy) return f.lazy(args, { now: helpers.now, zone: helpers.zone });
     return f.run!(
       args.map((a) => a()),
-      { now: helpers.now },
+      { now: helpers.now, zone: helpers.zone },
     );
   },
   agg(name: string, values: Json[]): Json {
@@ -78,6 +80,9 @@ export const helpers = {
     throw new ValueError(`"${col}" does not hold a list`);
   },
   text: toText,
+  interval: (a: Json, b: Json) => interval(a, b, helpers),
+  overlaps,
+  occurrences: (start: Json, every: Json, until: Json) => occurrences(start, every, until, helpers),
   regex: (p: string) => safeRegex(p),
   matchFields(re: SafeRegex): [string, number][] {
     const named = re.groupNames.map((n, g) => [n, g] as const).filter(([n]) => n) as [string, number][];

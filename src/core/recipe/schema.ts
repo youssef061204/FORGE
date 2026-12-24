@@ -61,6 +61,19 @@ export const stepSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("union"), with: name, ...base }).strict(),
   /** Keeps rows whose key no earlier run of this tool has handled (monitors). */
   z.object({ op: z.literal("unseen"), by: z.array(exprText).min(1).max(8), ...base }).strict(),
+  /** Rows whose time span overlaps another row's; with pairs, one row per clash. */
+  z
+    .object({
+      op: z.literal("overlaps"),
+      start: exprText,
+      end: exprText,
+      by: z.array(exprText).max(8).optional(),
+      pairs: z.boolean().optional(),
+      ...base,
+    })
+    .strict(),
+  /** One row per date a repeating row falls on, up to and including a last day. */
+  z.object({ op: z.literal("occurrences"), start: exprText, every: exprText, until: exprText, into: name.optional(), ...base }).strict(),
 ]);
 export type Step = z.infer<typeof stepSchema>;
 export type StepOp = Step["op"];
@@ -130,6 +143,8 @@ export const recipeSchema = z
     inputs: z.array(inputSchema).min(1).max(8),
     steps: z.array(stepSchema).max(30),
     outputs: z.array(outputSchema).min(1).max(8),
+    /** The calendar this tool lives on. Set by FORGE from the person's zone, never by the model. */
+    zone: z.string().min(1).max(64).optional(),
   })
   .strict();
 export type Recipe = z.infer<typeof recipeSchema>;
@@ -182,6 +197,8 @@ export function recipeJsonSchema(slots?: string[], actions?: string[]): Record<s
             step("limit", { n: { type: "integer" }, offset: { type: "integer" } }, ["n"]),
             step("union", { with: str }, ["with"]),
             step("unseen", { by: strList }, ["by"]),
+            step("overlaps", { start: str, end: str, by: strList, pairs: { type: "boolean" } }, ["start", "end"]),
+            step("occurrences", { start: str, every: str, until: str, into: str }, ["start", "every", "until"]),
           ],
         },
       },
