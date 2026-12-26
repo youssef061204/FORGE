@@ -94,6 +94,13 @@ function differenceDirection(source: string, request: string, derived: boolean):
 }
 
 /** Saturday and Sunday are not written inside a date like 2027-10-16. */
+const ASKS_WEEKEND = /\bweekends?\b|\bsaturdays?\s+(?:or|and)\s+(?:a\s+)?sundays?\b/i;
+/** Weekday functions of other languages count days from different starts; the question is only whether it is a weekend. */
+function weekdayFunction(source: string, request: string, holdsDates: (c: string) => boolean): string {
+  if (!ASKS_WEEKEND.test(request) || !/\b(?:wday|dow|isodow|day_?of_?week|weekday|strftime)\b/i.test(source) || /weekday\([^()]*\)\s*(?:==|in)\s*\[?'/i.test(source)) return source;
+  const columns = [...new Set(source.match(/[A-Za-z_]\w*/g) ?? [])].filter(holdsDates);
+  return columns.length === 1 ? `is_weekend(${printName(columns[0])})` : source;
+}
 const saysWeekend = (pattern: string) => /sat/i.test(pattern) && /sun/i.test(pattern);
 function weekend(source: string, holdsDates: (c: string) => boolean): string {
   const root = tryParse(source);
@@ -250,6 +257,54 @@ function shareOfAll(steps: Step[]): Step[] | undefined {
   return hit ? steps.map((s, i) => (i === at + 1 ? ({ ...next, set } as Step) : s)) : undefined;
 }
 
+/**
+ * A figure over all rows beside a name that repeats means one figure per name:
+ * "bed to the median of height" is a median for each bed, and "its part of the
+ * total" needs each bed added up first.
+ */
+function oncePerName(recipe: Recipe, tables: Record<string, Table>): Step[] | undefined {
+  const { steps } = recipe;
+  const at = steps.findIndex((s) => s.op === "derive" && Object.values(s.set).some((v) => { const e = tryParse(v); return !!e && usesAggregate(e); }));
+  const step = steps[at], choice = steps[at + 1];
+  const out = recipe.outputs.find((o) => o.kind === "file");
+  if (step?.op !== "derive" || recipe.outputs.length !== 1 || out?.kind !== "file" || steps.some((s) => s.op === "summarize" || s.op === "join" || s.from || s.as) || steps.length > at + 2) return undefined;
+  const cols = choice?.op === "select" ? choice.columns : !choice ? out.columns : undefined;
+  const first = tables[recipe.inputs[0].slot];
+  const names = cols?.filter((c) => !(c in step.set)) ?? [];
+  if (names.length !== 1 || cols!.length !== 1 + Object.keys(step.set).length || !first?.columns.includes(names[0])) return undefined;
+  const values = first.rows.map((r) => r[names[0]]);
+  if (new Set(values).size === values.length) return undefined;
+  const parsed = Object.entries(step.set).map(([k, v]) => [k, v, tryParse(v)] as const);
+  if (parsed.every(([, , e]) => e?.k === "call" && resolveName(e.fn) in AGGREGATES)) return [...steps.slice(0, at), { op: "summarize", by: names, set: step.set }, ...steps.slice(at + 1)];
+  // x / sum(x) for one column x.
+  const [[, source, e]] = parsed;
+  if (parsed.length !== 1 || !e) return undefined;
+  const reads = new Set<string>();
+  const totals: Call[] = [];
+  walkExpr(e, (x) => { const c = columnOf(x); if (c) reads.add(c); if (x.k === "call" && resolveName(x.fn) in AGGREGATES) totals.push(x); });
+  if (reads.size !== 1 || totals.length !== 1 || resolveName(totals[0].fn) !== "sum" || !source.includes("/")) return undefined;
+  const x = [...reads][0];
+  return [...steps.slice(0, at), { op: "summarize", by: names, set: { [x]: `sum(num(${printName(x)}))` } }, ...steps.slice(at)];
+}
+
+/** After one row of totals is left, choosing or sorting by the old columns can only fail. */
+function lostColumns(recipe: Recipe, tables: Record<string, Table>): Recipe | undefined {
+  const { before } = columnsBefore(recipe, tables);
+  const at = recipe.steps.findIndex((s) => s.op === "summarize" && !s.by?.length);
+  if (at < 0 || recipe.steps.some((s) => s.from || s.as)) return undefined;
+  const made = Object.keys((recipe.steps[at] as Extract<Step, { op: "summarize" }>).set);
+  const gone = (c: string) => before[at].includes(c) && !made.includes(c);
+  let dropped = false;
+  const steps = recipe.steps.filter((s, i) => {
+    const bad = i > at && ((s.op === "select" && s.columns.every(gone)) || (s.op === "sort" && s.by.every((b) => gone(b.replace(/\s+(asc|desc)\w*$/i, "").trim()))));
+    dropped ||= bad;
+    return !bad;
+  });
+  if (!dropped) return undefined;
+  const outputs = recipe.outputs.map((o) => (o.kind === "file" && o.format === "json" && typeof o.shape === "object" ? { ...o, shape: "row" as const } : o));
+  return { ...recipe, steps, outputs };
+}
+
 const LATE = /\b(latest|newest|most recent|highest|largest|biggest|longest)\b/i;
 const EARLY = /\b(earliest|oldest|lowest|smallest|first|shortest)\b/i;
 /** Sorting newest first and then keeping the last row keeps the oldest. */
@@ -342,6 +397,7 @@ export function repairByWording(input: Recipe, ctx: { request: string; intent: T
   })), "named the pattern's parts");
   note(steps(recipe.steps.map((s) => (s.op === "match" && holdsDates(s.column) && saysWeekend(s.pattern) && !recipe.steps.some((x) => x.from || x.as) ? { op: "filter", where: `is_weekend(${printName(s.column)})` } : s))), "looked up the weekday of each date");
 
+  note(steps(recipe.steps.map((s) => (s.op === "filter" ? { ...s, where: weekdayFunction(s.where, request, holdsDates) } : s))), "looked up the weekday of each date");
   note(mapExprs(recipe, tables, (x) => weekend(x, holdsDates)), "looked up the weekday of each date");
   note(mapExprs(recipe, tables, (x) => emptyCells(x, onlyEmpty)), "counts an empty cell as missing");
   note(steps(recipe.steps.map((s) => (s.op === "filter" ? { ...s, where: differenceDirection(filterDirection(s.where, request), request, false) } : s.op === "derive" ? { ...s, set: Object.fromEntries(Object.entries(s.set).map(([k, v]) => [k, differenceDirection(v, request, true)])) } : s))), "measured the time in the direction the request describes");
@@ -356,6 +412,8 @@ export function repairByWording(input: Recipe, ctx: { request: string; intent: T
   note(steps(splitFirst(recipe.steps, ctx.request, first)), "split each list so that every entry is counted");
   note(steps(splitLists(recipe.steps, ctx.request, first)), "split each list so that every entry is counted");
   note(keepRows(recipe, tables), "compares each row with the whole table's figure");
+  note(lostColumns(recipe, tables), "dropped a choice of columns that are no longer there");
+  note(steps(oncePerName(recipe, tables)), "worked out one figure for each name");
   note(steps(countEarlier(recipe.steps)), "counts the rows before they are added up");
   note(steps(shareOfAll(recipe.steps)), "divides by the total of all groups");
 
@@ -465,7 +523,7 @@ function listedColumns(recipe: Recipe, request: string, tables: Record<string, T
   let missing = list.filter((c) => !have.includes(c));
   if (missing.length === 1 && have.length === list.length - 1 && COUNT_NAME.test(missing[0])) {
     const at = steps.findIndex((s) => s.op === "summarize" && !s.by?.length);
-    if (at >= 0 && !steps.slice(at + 1).some((s) => s.op !== "derive" && s.op !== "select")) {
+    if (at >= 0 && !steps.slice(at + 1).some((s) => s.op !== "derive" && s.op !== "select" && s.op !== "limit" && s.op !== "sort")) {
       steps = steps.map((s, i) => (i === at && s.op === "summarize" ? { ...s, set: { [missing[0]]: "count()", ...s.set } } : i > at && s.op === "select" ? { ...s, columns: [...s.columns, missing[0]] } : s));
       have = [...have, missing[0]];
       missing = [];

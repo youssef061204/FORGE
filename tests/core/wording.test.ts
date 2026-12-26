@@ -53,6 +53,10 @@ describe("time in the direction the words say", () => {
     const t = table([{ shift: "x", day: "2027-05-08" }, { shift: "y", day: "2027-05-10" }]);
     expect(after("Shifts on a Saturday or Sunday", build([{ op: "filter", where: "matches(day, 'Saturday|Sunday')" }, { op: "select", columns: ["shift"] }]), t)).toEqual(["shift", "x"]);
   });
+  it("understands weekday functions of other languages", () => {
+    const t = table([{ shift: "x", day: "2027-05-08" }, { shift: "y", day: "2027-05-10" }]);
+    expect(after("Shifts on a weekend", build([{ op: "filter", where: "extract('wday', day) in [6, 7]" }, { op: "select", columns: ["shift"] }]), t)).toEqual(["shift", "x"]);
+  });
   it("reads a bare repeat as a length of time", () => {
     const t = table([{ task: "water", day: "2027-05-04" }]);
     expect(after("One row each week starting day until 2027-05-18", build([{ op: "occurrences", start: "day", every: "week", until: "2027-05-18", into: "on" }, { op: "select", columns: ["on"] }]), t)).toEqual(["on", "2027-05-04", "2027-05-11", "2027-05-18"]);
@@ -89,6 +93,16 @@ describe("rows, groups and totals", () => {
   it("takes a share of the whole, with the decimals asked for", () => {
     const r = build([{ op: "summarize", by: ["paid"], set: { mine: "sum(num(amount))", all: "sum(num(amount))" } }, { op: "derive", set: { percent: "round(mine / all * 100)" } }, { op: "select", columns: ["paid", "percent"] }]);
     expect(after("What percent of amount is each paid value, one decimal", r, bills)).toEqual(["paid,percent", "no,66.7", "yes,33.3"]);
+  });
+  it("gives one figure per name when the name repeats", () => {
+    const map = { name: "o.json", format: "json", shape: { map: { key: "paid", value: "m" } } };
+    expect(after("paid to the median of amount", build([{ op: "derive", set: { m: "median(num(amount))" } }, { op: "select", columns: ["paid", "m"] }], map), bills)).toEqual({ no: 20, yes: 20 });
+    expect(after("paid, and its part of the overall amount", build([{ op: "derive", set: { part: "round(num(amount) / sum(num(amount)) * 100, 1)" } }, { op: "select", columns: ["paid", "part"] }]), bills)).toEqual(["paid,part", "no,66.7", "yes,33.3"]);
+    const own = build([{ op: "derive", set: { part: "round(num(amount) / sum(num(amount)) * 100, 1)" } }, { op: "select", columns: ["bill", "part"] }]);
+    expect(repair("each bill's part of the overall amount", own, bills)).toEqual(own);
+  });
+  it("forgets a choice of columns that the total removed", () => {
+    expect(after("One object with the total amount", build([{ op: "summarize", set: { total: "sum(num(amount))" } }, { op: "select", columns: ["bill", "due"] }], { name: "o.json", format: "json", shape: "row" }), bills)).toEqual({ total: 60 });
   });
   it("treats an empty cell as missing", () => {
     expect(after("Write none where tags is empty", build([{ op: "derive", set: { tags: "if(is_null(tags), 'none', tags)" } }, { op: "select", columns: ["tags"] }]), visits)).toEqual(["tags", "a;b", "b", "none"]);
