@@ -205,6 +205,7 @@ npx tsx evaluation/test2-runner.ts --set=test3
 | --- | --- | --- | --- |
 | the version before (`a95a613`) | 82 / 200 (41%) | 34.4–47.9% | 50 |
 | **first run (`99e1652`), before any failure was read** | **121 / 200 (60.5%)** | 53.6–67.0% | 51 |
+| rerun (`d1d21ce`), after the failures were read and fixed | 155 / 200 (77.5%) | 71.2–82.7% | 33 |
 
 The gain comes from requests that used to end without a tool, above all
 calendar (4 to 17 of 35) and monitors (10 to 20 of 30). The count of wrong
@@ -236,4 +237,7 @@ when a mission did not attach the installed tool's own file. FORGE was never
 asked the question. They stay counted as failures in the published 121.
 
 The general causes were then fixed (D28). The rerun after that is a ceiling,
-not an estimate: the failures had been read.
+not an estimate: the failures had been read. It solved 155 of 200:
+42 requests that failed now pass, 3 of them (r01, r04, r05) because the runner no
+longer crashes, and 8 that passed now fail (x14, x50, f07, m05, m14, m30, k10, k11).
+Still, 33 results passed every check and were wrong.
