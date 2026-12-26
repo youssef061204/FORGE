@@ -8,6 +8,7 @@ import { compare, equal, numberText, passes, sortCompare, toNumber, toText, Valu
 export const helpers = {
   now: "1970-01-01T00:00:00.000Z",
   zone: undefined as string | undefined,
+  row: undefined as number | undefined,
   own: (r: Row, c: string): Json => (Object.hasOwn(r, c) ? r[c] : null),
   col(r: Row, path: string[]): Json {
     const joined = path.join(".");
@@ -43,10 +44,10 @@ export const helpers = {
   call(name: string, args: (() => Json)[]): Json {
     const f = SCALARS[name];
     if (!f) throw new ValueError(`unknown function ${name}`);
-    if (f.lazy) return f.lazy(args, { now: helpers.now, zone: helpers.zone });
+    if (f.lazy) return f.lazy(args, { now: helpers.now, zone: helpers.zone, row: helpers.row });
     return f.run!(
       args.map((a) => a()),
-      { now: helpers.now, zone: helpers.zone },
+      { now: helpers.now, zone: helpers.zone, row: helpers.row },
     );
   },
   agg(name: string, values: Json[]): Json {

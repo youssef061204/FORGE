@@ -8,7 +8,7 @@ import { runPlan, type Plan } from "../recipe/engine";
 import { resolveName, AGGREGATES } from "../recipe/functions";
 import type { Counterexample } from "../events/types";
 import type { Recipe } from "../recipe/schema";
-import type { TypedIntent } from "../synth/intent";
+import { withoutQuoted, type TypedIntent } from "../synth/intent";
 import type { Json, Row } from "../table";
 import { behave } from "./cluster";
 import type { PropertyResult } from "./properties";
@@ -58,6 +58,18 @@ function expressionsOf(recipe: Recipe): string[] {
   return out;
 }
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** "15 March to 21 March 2027" names two dates, so using them is following the request. */
+function writtenDates(request: string): Set<string> {
+  const year = /\b(?:19|20)\d{2}\b/.exec(request)?.[0];
+  const out = new Set<string>();
+  const month = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*";
+  const add = (d: string, m: string, y: string | undefined) => { const use = y ?? year; if (use) out.add(`${use}-${String(MONTHS.indexOf(m.toLowerCase()) + 1).padStart(2, "0")}-${d.padStart(2, "0")}`); };
+  for (const m of request.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${month}\\b(?:,?\\s+(\\d{4}))?`, "gi"))) add(m[1], m[2], m[3]);
+  for (const m of request.matchAll(new RegExp(`\\b${month}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}))?`, "gi"))) add(m[2], m[1], m[3]);
+  return out;
+}
+
 const shown = (r: Row): Row => Object.fromEntries(Object.entries(r).slice(0, 8));
 const squash = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "");
 
@@ -102,9 +114,14 @@ export function findCounterexamples(args: { request: string; intent: TypedIntent
     for (const source of expressionsOf(recipe))
       for (const text of literals(source)) {
         const date = /^\d{4}-\d{2}-\d{2}/.exec(text)?.[0];
-        if (date && !request.includes(date))
+        if (date && !request.includes(date) && !writtenDates(request).has(date))
           results.push({ name: "Follows the clock", passed: false, fatal: true, detail: `it uses the fixed date ${date}, so it would be wrong on any other day`, hint: "use today(), now(), days_until(x) or minutes_until(x) instead of a written date" });
       }
+
+  // "Today" without a clock gives every day's rows.
+  const day = /\b(today|tomorrow|yesterday)\b/i.exec(withoutQuoted(request))?.[1].toLowerCase();
+  if (day && !/\b(?:today|now|days_until|minutes_until|current_date|current_time(?:stamp)?)\(/.test(expressionsOf(recipe).join("\n")) && !results.some((r) => r.name === "Follows the clock"))
+    results.push({ name: "Follows the clock", passed: false, fatal: true, detail: `the request says "${day}", but the program never looks at the date`, hint: `keep only the rows of ${day}, for example date(<column>) == ${day === "today" ? "today()" : `add_days(today(), ${day === "tomorrow" ? 1 : -1})`}` });
 
   // A second look at the same data must stay quiet.
   if (intent.once && recipe.outputs.some((o) => o.kind === "action")) {

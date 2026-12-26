@@ -50,6 +50,8 @@ type Ctx = {
   env: Env;
   /** Whole-table aggregates allowed here (filter, derive, sort), computed once per run. */
   windows?: Windows;
+  /** Rows are worked out one after another here (derive), so their place is known. */
+  numbered?: boolean;
 };
 
 class Fail extends Error {
@@ -265,6 +267,8 @@ function compileScalar(e: Expr, ctx: Ctx, source: string): { fn: RowFn; type: Va
         const guess = didYouMean(e.fn, ALL_FUNCTION_NAMES);
         throw exprDiag(ctx, source, e.s, `unknown function ${e.fn}()`, guess ? `did you mean ${guess}()?` : undefined, "UNKNOWN_FUNCTION");
       }
+      if (found.name === "row_number" && !ctx.numbered)
+        throw exprDiag(ctx, source, e.s, "row_number() is only known inside a derive step", "derive it as a column after the sort, then use that column", "ROW_NUMBER");
       if (found.fn.kind === "aggregate") {
         const windows = ctx.windows;
         if (!windows)
@@ -595,7 +599,7 @@ function compileStepBody(step: Step, index: number, ctxBase: Omit<Ctx, "columns"
       let cols = columns.slice();
       for (const [col, source] of Object.entries(step.set)) {
         if (UNSAFE_KEYS.has(col)) throw new Fail({ code: "NAME", where, step: index, message: `"${col}" is not allowed as a column name` });
-        const c = compileScalar(parse(source, { ...ctx, columns: cols, where: `${where}.set.${col}` }), { ...ctx, columns: cols, where: `${where}.set.${col}` }, source);
+        const c = compileScalar(parse(source, { ...ctx, columns: cols, where: `${where}.set.${col}` }), { ...ctx, numbered: true, columns: cols, where: `${where}.set.${col}` }, source);
         sets.push([col, c.fn]);
         cols = cols.some((x) => x.name === col) ? cols.map((x) => (x.name === col ? { name: col, type: c.type } : x)) : [...cols, { name: col, type: c.type }];
       }
@@ -605,9 +609,11 @@ function compileStepBody(step: Step, index: number, ctxBase: Omit<Ctx, "columns"
           meter.add(t.rows.length * sets.length, index);
           const out = cols.map((c) => c.name);
           const rows = guard(index, () =>
-            t.rows.map((r) => {
+            t.rows.map((r, i) => {
               const copy: Row = { ...r };
+              ctx.env.row = i + 1;
               for (const [col, fn] of sets) copy[col] = fn(copy);
+              ctx.env.row = undefined;
               return copy;
             }),
           );

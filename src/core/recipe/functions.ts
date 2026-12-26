@@ -38,7 +38,8 @@ import {
 } from "./time";
 
 export type ValueType = "number" | "text" | "bool" | "list" | "object" | "any";
-export type EvalContext = { now: string; zone?: string };
+/** row: the place of the row being worked out, from 1; set only inside a derive step. */
+export type EvalContext = { now: string; zone?: string; row?: number };
 
 export type ScalarFn = {
   kind: "scalar";
@@ -496,6 +497,7 @@ export const SCALARS: Record<string, ScalarFn> = {
       return !!x && !!y && overlaps(x, y);
     },
   },
+  row_number: { kind: "scalar", min: 0, max: 0, type: "number", english: () => "the row's place in the current order, from 1", run: (_, ctx) => ctx.row ?? null },
   today: { kind: "scalar", min: 0, max: 0, type: "text", english: () => "today's date", run: (_, ctx) => dayText(today(ctx)) },
   now: { kind: "scalar", min: 0, max: 0, type: "text", english: () => "the current time", run: (_, ctx) => nowText(ctx) },
   matches: {
@@ -556,7 +558,15 @@ export const ALIASES: Record<string, string> = {
   regex_match: "matches",
   regexp_extract: "extract",
   regex_extract: "extract",
+  rownumber: "row_number",
+  row_num: "row_number",
   datediff: "days_between",
+  difference_in_days: "days_between",
+  difference_in_hours: "hours_between",
+  difference_in_minutes: "minutes_between",
+  date_of_day: "date",
+  as_date: "date",
+  to_date: "date",
   date_add: "add_days",
   adddays: "add_days",
   date_diff: "days_between",

@@ -52,7 +52,7 @@ function readNames(text: string): string[] {
     const name = COLUMN.exec(rest);
     if (!name || NOT_COLUMN.test(name[1])) return out;
     const after = rest.slice(name[0].length);
-    if (!/^\s*(?:$|[,.;:]|(?:and|for|from|of|in|which|that|as|using|where|with)\b)/.test(after)) return out;
+    if (!/^\s*(?:$|[,.;:]|(?:and|for|from|of|in|which|that|as|using|where|with|written|sorted|ordered|each|per|rounded|both)\b)/.test(after)) return out;
     out.push(name[1]);
     const sep = /^(\s*,\s*(?:and\s+)?|\s+and\s+)/.exec(after)?.[1];
     if (!sep) return out;

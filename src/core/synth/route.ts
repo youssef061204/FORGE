@@ -62,7 +62,9 @@ export function decideRoute(input: RouteInput): RouteDecision {
     };
   if (intent.outOfScope && !input.reuse)
     return { route: "UNSUPPORTED", reason: `${intent.outOfScope} isn't something FORGE can do: its tools read your data, compute results and ask connected services to act.` };
-  if (!input.feasible)
+  // "No files were attached" is wrong when the data is right there.
+  const mistaken = input.files > 0 && /\bno (?:\w+ ){0,3}(?:files?|data)\b|\bnot (?:attached|provided)\b/i.test(input.missing);
+  if (!input.feasible && !mistaken)
     return { route: "UNSUPPORTED", reason: input.missing || "This isn't something a data recipe can do: recipes read your files and compute results, nothing more." };
   if (input.reuse) return { route: "REUSE", toolId: input.reuse.toolId, reason: `${input.reuse.name} already does this. No new program is needed.` };
   if (intent.missing && !input.extend) return { route: "CLARIFY", question: input.question || intent.missing, reason: "The request leaves out something the result depends on." };
@@ -82,7 +84,7 @@ export function decideRoute(input: RouteInput): RouteDecision {
 const JUDGMENT =
   /\b(important|best|worst|good ones|bad ones|old|older|outdated|stale|obsolete|recent|relevant|interesting|significant|unusual|suspicious|strange|weird|odd ones|abnormal|(?:clean|tidy) (?:it |this |them |the \w+ |[\w-]+\.\w+ )?up|(?:clean|tidy|fix) up|key ones|main ones|top ones|(?:big|large|small|expensive|cheap|heavy|slow|popular|valuable|promising)(?= (?:ones|\w+s)\b))\b/i;
 const DEFINED =
-  /\d|:|\b(more than|less than|at least|at most|under|over|above|below|before|after|since|between|equal|exactly|highest|lowest|largest|smallest|most|fewest|by (?:score|date|value|price|amount|count|total)|into|without|so that|so they|that is when|that's when|means?|where|whose|once|trim|lowercase|uppercase)\b/i;
+  /\d|:|\b(more than|less than|at least|at most|under|over|above|below|(?:older|newer|more|longer|less) than (?:an?|one|two|three|half)|before|after|since|between|equal|exactly|highest|lowest|largest|smallest|most|fewest|by (?:score|date|value|price|amount|count|total)|into|without|so that|so they|that is when|that's when|means?|where|whose|once|trim|lowercase|uppercase)\b/i;
 export function undefinedJudgment(request: string, vocabulary?: Set<string>): string | undefined {
   const text = withoutQuoted(request);
   const m = JUDGMENT.exec(text);
