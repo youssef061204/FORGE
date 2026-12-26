@@ -159,5 +159,6 @@ describe("everyday requests the samples got wrong", () => {
     const people = table([{ name: "Bo", email: "bo@a.test", age_group: "35-44" }, { name: "BO", email: " BO@A.TEST ", age_group: "35-44" }, { name: "Li", email: "li@a.test", age_group: "18-24" }]);
     expect(after("name and email, one row per person", build([{ op: "select", columns: ["name", "email"] }]), { t: people }, true)).toEqual(["name,email", "Bo,bo@a.test", "Li,li@a.test"]);
     expect(after("how many per group, in age group order", build([{ op: "summarize", by: ["age_group"], set: { n: "count()" } }]), { t: people }, true)).toEqual(["age_group,n", "18-24,1", "35-44,2"]);
+    expect(after("how many per group, in age group order", build([{ op: "summarize", set: { n: "count()" } }], { columns: ["age_group", "n"] }), { t: people }, true)).toEqual(["age_group,n", "18-24,1", "35-44,2"]);
   });
 });
