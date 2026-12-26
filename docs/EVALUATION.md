@@ -201,7 +201,16 @@ author as the code. During that work it was not run or read; development used
 npx tsx evaluation/test2-runner.ts --set=test3
 ```
 
-<!-- test3-runs -->
+| run | result | 95% interval | wrong but passed every check |
+| --- | --- | --- | --- |
+| the version before (`a95a613`) | 82 / 200 (41%) | 34.4–47.9% | 50 |
+| **first run (`99e1652`), before any failure was read** | **121 / 200 (60.5%)** | 53.6–67.0% | 51 |
+
+The gain comes from requests that used to end without a tool, above all
+calendar (4 to 17 of 35) and monitors (10 to 20 of 30). The count of wrong
+results that pass every check did not improve. The old version ran on the same
+computer and model, while other work was running on it, so compare its score,
+not its timings.
 
 First run by category: transform 29/50, calendar 17/35, file 13/25, monitor
 20/30, connector 11/25, installed 11/15, decisions 20/20.

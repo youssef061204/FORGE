@@ -31,7 +31,7 @@ await grab(1500);
 await page.locator("table").nth(1).locator("tbody tr").nth(1).click();
 await page.waitForTimeout(500);
 await grab(2600);
-await page.getByRole("tab", { name: "approve" }).click();
+await page.getByRole("list", { name: "Build progress" }).getByRole("button", { name: /^Approve/ }).click();
 await page.waitForTimeout(500);
 await grab(3200);
 await browser.close();

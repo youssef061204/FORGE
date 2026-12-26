@@ -26,7 +26,7 @@ const firstResult = page.locator("table").nth(1).locator("tbody tr").first();
 await firstResult.click().catch(() => {});
 await page.waitForTimeout(500);
 await shot("3-preview");
-await page.getByRole("tab", { name: "approve" }).click();
+await page.getByRole("list", { name: "Build progress" }).getByRole("button", { name: /^Approve/ }).click();
 await page.waitForTimeout(500);
 await shot("4-approve");
 const seal = page.getByRole("button", { name: /Hold to approve/ });

@@ -93,6 +93,7 @@ More: [architecture](docs/ARCHITECTURE.md) · [the recipe language](docs/RECIPES
 | Set | Result | 95% interval | Median time to preview | Source |
 | --- | --- | --- | --- | --- |
 | **Test set 3** (200, frozen first; one run before any failure was read) | **121 of 200 (60.5%)** | 53.6%–67% | 8.3 s | `evaluation/results/2026-12-26-99e1652-test3-product/test3.json` |
+| Test set 3, the version before | 82 of 200 (41%) | 34.4%–47.9% | 5.0 s | `evaluation/results/2026-12-26-a95a613-test3-baseline/test3.json` |
 | Test set 2 (50, frozen before connectors; end to end) | **28 of 50 (56%)** | 42.3%–68.8% | 5.5 s | `evaluation/results/2026-11-17-792a22c-test2-product/test2.json` |
 | Test set 2, before connectors | 20 of 50 (40%) | 27.6%–53.8% | 4.5 s | `evaluation/results/2026-11-17-e37c40b-test2-files/test2.json` |
 | Validation (71, rerun) | **58 of 71 (81.7%)** | 71.2%–89% | 5.9 s | `evaluation/results/2026-11-17-4c14e0c/validation.json` |
@@ -100,7 +101,7 @@ More: [architecture](docs/ARCHITECTURE.md) · [the recipe language](docs/RECIPES
 | Development, before FORGE 2 | 1 of 18 | — | 57.7 s per mission | `evaluation/results/2026-11-17-c8b172f-legacy-baseline/result.json` |
 | Sealed holdout (one run) | 17 of 100 (17%); 17 of 58 within scope | 10.9%–25.5% | 18.1 s | `evaluation/results/2026-11-17-354d463-holdout/holdout.json` |
 
-Test set 3 detail, first run: 20 of 20 connect/clarify/unsupported decisions correct; 51 results passed every check and were still wrong; by category transform 29/50, calendar 17/35, file 13/25, monitor 20/30, connector 11/25, installed 11/15, decision 20/20. Written by the same author as the code.
+Test set 3 detail, first run: 20 of 20 connect/clarify/unsupported decisions correct; 51 results passed every check and were still wrong (50 before); by category transform 29/50, calendar 17/35, file 13/25, monitor 20/30, connector 11/25, installed 11/15, decision 20/20. Written by the same author as the code.
 Test set 2 detail: 6 of 10 connect/clarify/unsupported decisions correct; 6 verified-but-wrong; by category files 13/18, mail 5/6, calendar 0/6, monitor 1/5, installed 3/5, connect 2/4, clarify 2/3, unsupported 2/3. Written by the same author as the code, frozen by hash before connectors existed.
 Validation detail: 8 of 10 connect/clarify/unsupported decisions correct; 7 verified-but-wrong results; p95 time to preview 11.0 s. Model qwen2.5:7b-instruct on NVIDIA GeForce RTX 5050 Laptop GPU (8 GB), commit 4c14e0c.
 <!-- numbers:end -->
