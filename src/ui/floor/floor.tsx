@@ -59,23 +59,8 @@ export function ForgeFloor({ view, events, actions = {}, readOnly, explain = tru
         )}
         {!routed && (
           <nav aria-label="Stages" className="flex items-center gap-3">
-            <StageLine reached={view.reached} active={current} failed={!!view.failure} />
+            <StageLine reached={view.reached} active={current} failed={!!view.failure} onPick={(i) => setPinned(i === followed ? null : i)} />
           </nav>
-        )}
-        {!routed && (
-          <div className="flex flex-wrap gap-1" role="tablist" aria-label="Show stage">
-            {STAGES.slice(0, view.reached + 1).map((s, i) => (
-              <button
-                key={s}
-                role="tab"
-                aria-selected={i === current}
-                onClick={() => setPinned(i === followed ? null : i)}
-                className={cx("rounded-md px-2 py-1 text-[12px] capitalize", i === current ? "bg-iron text-paper" : "text-faint hover:text-paper")}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
         )}
       </header>
 

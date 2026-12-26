@@ -127,16 +127,21 @@ export function Term({ children, term }: { children: ReactNode; term: keyof type
 
 // Stage line ---------------------------------------------------------------------
 export const STAGE_LABELS = ["Understand", "Draft", "Test", "Choose", "Preview", "Approve", "Installed"];
-export function StageLine({ reached, active, failed }: { reached: number; active: number; failed?: boolean }) {
+/** Progress and navigation in one list: any stage already reached can be opened again. */
+export function StageLine({ reached, active, failed, onPick }: { reached: number; active: number; failed?: boolean; onPick?: (stage: number) => void }) {
   return (
     <ol className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]" aria-label="Build progress">
       {STAGE_LABELS.map((label, i) => {
         const state = failed && i === active ? "failed" : i < reached || (i === reached && i === STAGE_LABELS.length - 1) ? "done" : i === active ? "active" : i <= reached ? "done" : "todo";
         return (
-          <li key={label} className="relative flex items-center gap-1" aria-current={state === "active" ? "step" : undefined}>
-            <span
+          <li key={label} className="relative flex items-center gap-1" aria-current={i === active ? "step" : undefined}>
+            <button
+              type="button"
+              disabled={!onPick || i > reached}
+              onClick={() => onPick?.(i)}
               className={cx(
-                "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors duration-500",
+                "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors duration-500 enabled:hover:text-paper",
+                i === active && state === "done" && "bg-iron",
                 state === "active" && "bg-molten/15 text-amber",
                 state === "done" && "text-steel-hi",
                 state === "todo" && "text-faint",
@@ -146,7 +151,7 @@ export function StageLine({ reached, active, failed }: { reached: number; active
               <span aria-hidden className={cx("size-1.5 rounded-full", state === "active" && "bg-molten ember", state === "done" && "bg-steel", state === "todo" && "bg-ash", state === "failed" && "bg-slag")} />
               {label}
               <span className="sr-only">{state === "done" ? " (done)" : state === "active" ? " (in progress)" : state === "failed" ? " (failed)" : ""}</span>
-            </span>
+            </button>
             {i < STAGE_LABELS.length - 1 && <span aria-hidden className={cx("h-px w-3 sm:w-5", i < reached ? "bg-steel/50" : "bg-line")} />}
           </li>
         );
