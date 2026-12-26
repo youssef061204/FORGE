@@ -9,7 +9,7 @@
     "dev": "next dev --hostname 127.0.0.1 --port 3110",
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3110",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "playwright test",
