@@ -20,7 +20,7 @@ nothing leaves the machine.
 ## Quickstart
 
 ```bash
-git clone https://github.com/youssef061204/FORGE && cd FORGE
+git clone -b forge-2 https://github.com/youssef061204/FORGE && cd FORGE
 npm install
 npm run forge        # checks your setup, starts http://127.0.0.1:3110, opens the browser
 ```
