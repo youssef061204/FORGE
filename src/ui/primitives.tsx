@@ -133,7 +133,7 @@ export function StageLine({ reached, active, failed }: { reached: number; active
       {STAGE_LABELS.map((label, i) => {
         const state = failed && i === active ? "failed" : i < reached || (i === reached && i === STAGE_LABELS.length - 1) ? "done" : i === active ? "active" : i <= reached ? "done" : "todo";
         return (
-          <li key={label} className="flex items-center gap-1" aria-current={state === "active" ? "step" : undefined}>
+          <li key={label} className="relative flex items-center gap-1" aria-current={state === "active" ? "step" : undefined}>
             <span
               className={cx(
                 "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium whitespace-nowrap transition-colors duration-500",
