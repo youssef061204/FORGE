@@ -1,0 +1,479 @@
+/**
+ * Host repairs that need the request's own words: which way a time difference
+ * runs, what "latest" keeps, which columns a file was asked to hold. Each rule
+ * is about English and applies only when the wording has a single reading; an
+ * unclear one is left to the checks and to the person.
+ */
+import { printName, quoteText, walkExpr, type Expr } from "../recipe/expr";
+import { AGGREGATES, resolveName } from "../recipe/functions";
+import type { Recipe, Step } from "../recipe/schema";
+import type { Table } from "../table";
+import { namedColumns } from "../verify/properties";
+import { withoutQuoted, type TypedIntent } from "./intent";
+import { columnsBefore, escapeRe, mapExprs, tryParse, type Repaired } from "./repair";
+
+type Call = Extract<Expr, { k: "call" }>;
+type Edit = { s: number; e: number; text: string };
+
+const PAST = /\b(ago|overdue|past (?:its|their|the|due)|gone past|older than|expired|days late)\b/i;
+const FUTURE = /\b(from now|within|in the next|(?:the|over the) (?:next|coming)|upcoming|away)\b/i;
+const COUNTS_DOWN = /\b(until|left|remaining|to go)\b|_(?:left|remaining|until)\b/i;
+const COUNTS_UP = /\b(ago|since|overdue|late|old|age)\b|_(?:ago|since|overdue|late|old)\b/i;
+const BETWEEN = new Set(["days_between", "minutes_between", "hours_between", "business_days_between"]);
+
+const fnOf = (e: Expr) => (e.k === "call" ? resolveName(e.fn) : "");
+const isNow = (e: Expr) => e.k === "call" && !e.args.length && (fnOf(e) === "today" || fnOf(e) === "now");
+const columnOf = (e: Expr) => (e.k === "col" ? e.path.join(".") : undefined);
+const numberOf = (e: Expr) => (e.k === "lit" && typeof e.v === "number" ? e.v : undefined);
+const edit = (source: string, edits: Edit[]) => edits.sort((a, b) => b.s - a.s).reduce((t, x) => t.slice(0, x.s) + x.text + t.slice(x.e), source);
+const usesAggregate = (e: Expr) => {
+  let yes = false;
+  walkExpr(e, (x) => { if (x.k === "call" && resolveName(x.fn) in AGGREGATES) yes = true; });
+  return yes;
+};
+const hasColumn = (e: Expr) => {
+  let yes = false;
+  walkExpr(e, (x) => { if (x.k === "col") yes = true; });
+  return yes;
+};
+const swapped = (source: string, c: Call): Edit => {
+  const [a, b] = c.args;
+  return { s: c.s, e: c.e, text: `${c.fn}(${source.slice(b.s, b.e)}, ${source.slice(a.s, a.e)})` };
+};
+
+/** 2027-05-18 without quotes would be a subtraction. */
+function quoteDates(source: string): string {
+  const parts = source.split(/('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`)/);
+  return parts.map((p, i) => (i % 2 ? p : p.replace(/(?<![\w.-])\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?(?![\w-])/g, "'$&'"))).join("");
+}
+
+/** "past their due date" and "within the next 7 days" each fix which side of today a date must be on. */
+function filterDirection(source: string, request: string): string {
+  const root = tryParse(source);
+  const past = PAST.test(request), future = FUTURE.test(request);
+  if (!root || past === future) return source;
+  const edits: Edit[] = [];
+  const reads = new Map<string, number>();
+  walkExpr(root, (e) => { const c = columnOf(e); if (c) reads.set(c, (reads.get(c) ?? 0) + 1); });
+  walkExpr(root, (e) => {
+    if (e.k !== "bin" || !["<", "<=", ">", ">="].includes(e.op) || e.l.k !== "call") return;
+    const n = numberOf(e.r);
+    if (n === undefined || n < 0 || !BETWEEN.has(fnOf(e.l)) || e.l.args.length !== 2) return;
+    const [a, b] = e.l.args;
+    const col = columnOf(a) ?? columnOf(b);
+    if (!col) return;
+    const ahead = isNow(a) && !!columnOf(b), behind = isNow(b) && !!columnOf(a);
+    const atLeast = e.op.startsWith(">");
+    if (past && ahead && atLeast) edits.push(swapped(source, e.l));
+    if (future && (ahead || behind) && !atLeast && reads.get(col) === 1) {
+      const call = ahead ? source.slice(e.l.s, e.l.e) : swapped(source, e.l).text;
+      edits.push({ s: e.s, e: e.e, text: `(${call} >= 0 and ${call} ${e.op} ${source.slice(e.r.s, e.r.e)})` });
+    }
+  });
+  return edit(source, edits);
+}
+
+/** "days until x" counts down to x; "actual is 6 minutes after planned" runs from planned to actual. */
+function differenceDirection(source: string, request: string, derived: boolean): string {
+  const root = tryParse(source);
+  if (!root) return source;
+  const down = COUNTS_DOWN.test(request), up = COUNTS_UP.test(request);
+  const edits: Edit[] = [];
+  walkExpr(root, (e) => {
+    if (e.k !== "call" || !BETWEEN.has(fnOf(e)) || e.args.length !== 2) return;
+    const [a, b] = e.args;
+    const x = columnOf(a), y = columnOf(b);
+    if (derived && down !== up && ((down && x && isNow(b)) || (up && isNow(a) && y))) edits.push(swapped(source, e));
+    if (!x || !y) return;
+    const says = (first: string, word: string, second: string) => new RegExp(`\\b${escapeRe(first)}\\b[^.;]{0,40}\\b${word}\\s+(?:the\\s+)?${escapeRe(second)}\\b`, "i").test(request);
+    const yLater = says(y, "(?:after|later than|behind)", x) || says(x, "before", y);
+    const xLater = says(x, "(?:after|later than|behind)", y) || says(y, "before", x);
+    if (xLater && !yLater) edits.push(swapped(source, e));
+  });
+  return edit(source, edits);
+}
+
+/** Saturday and Sunday are not written inside a date like 2027-10-16. */
+const saysWeekend = (pattern: string) => /sat/i.test(pattern) && /sun/i.test(pattern);
+function weekend(source: string, holdsDates: (c: string) => boolean): string {
+  const root = tryParse(source);
+  if (!root) return source;
+  const edits: Edit[] = [];
+  walkExpr(root, (e) => {
+    if (e.k !== "call" || fnOf(e) !== "matches" || e.args.length !== 2 || e.args[1].k !== "lit") return;
+    const c = columnOf(e.args[0]);
+    if (c && holdsDates(c) && saysWeekend(String(e.args[1].v))) edits.push({ s: e.s, e: e.e, text: `is_weekend(${printName(c)})` });
+  });
+  return edit(source, edits);
+}
+
+/** A CSV cell is never null, only empty. */
+function emptyCells(source: string, onlyEmpty: (c: string) => boolean): string {
+  const root = tryParse(source);
+  if (!root) return source;
+  const edits: Edit[] = [];
+  walkExpr(root, (e) => {
+    const c = e.k === "call" && fnOf(e) === "is_null" ? columnOf(e.args[0]) : undefined;
+    if (c && onlyEmpty(c)) edits.push({ s: e.s, e: e.e, text: `is_empty(${printName(c)})` });
+  });
+  return edit(source, edits);
+}
+
+const DIGITS: Record<string, number> = { one: 1, two: 2, three: 3, "1": 1, "2": 2, "3": 3 };
+/** "one decimal" beside a round() that keeps none. */
+function decimals(source: string, digits: number): string {
+  const root = tryParse(source);
+  if (!root) return source;
+  const edits: Edit[] = [];
+  walkExpr(root, (e) => {
+    if (e.k === "call" && fnOf(e) === "round" && e.args.length === 1) edits.push({ s: e.s, e: e.e, text: `${source.slice(e.s, e.args[0].e)}, ${digits})` });
+  });
+  return edit(source, edits);
+}
+
+const SEPARATORS: [RegExp, string][] = [[/semi-?colons?|(?:^|\s)['"`]?;['"`]?[- ]?(?:separated|delimited)/i, ";"], [/\bpipes?\b[- ]?(?:separated|delimited)|separated by (?:a )?pipes?/i, "|"], [/comma[- ](?:separated|delimited)|separated by commas/i, ","]];
+/** Counting per word of a "red;blue" cell needs one row per word. */
+function splitLists(steps: Step[], request: string, first: Table | undefined): Step[] | undefined {
+  const sep = SEPARATORS.find(([r]) => r.test(request))?.[1];
+  const at = steps.findIndex((s) => s.op === "summarize" && s.by?.length === 1);
+  if (!sep || at < 0 || !first || steps.some((s) => s.op === "unnest" || s.op === "lines" || s.from || s.as)) return undefined;
+  const step = steps[at] as Extract<Step, { op: "summarize" }>;
+  const by = step.by![0];
+  // The group column, followed back through derives that copy or split it.
+  let source = by, made = -1;
+  for (let i = at - 1; i >= 0; i--) {
+    const s = steps[i];
+    if (s.op !== "derive" || !(source in s.set)) continue;
+    const e = tryParse(s.set[source]);
+    const from = e && (columnOf(e) ?? (e.k === "call" && fnOf(e) === "split" ? columnOf(e.args[0]) : undefined));
+    if (!from) return undefined;
+    made = i;
+    source = from;
+  }
+  if (!first.columns.includes(source) || !first.rows.some((r) => typeof r[source] === "string" && (r[source] as string).includes(sep))) return undefined;
+  const before = steps.slice(0, at).flatMap((s, i): Step[] => {
+    if (i < made || s.op !== "derive" || !(by in s.set)) return [s];
+    const { [by]: _copy, ...set } = s.set;
+    void _copy;
+    return Object.keys(set).length ? [{ ...s, set }] : [];
+  });
+  return [
+    ...before,
+    { op: "derive", set: { [by]: `split(${printName(source)}, ${quoteText(sep)})` } },
+    { op: "unnest", column: by },
+    { op: "derive", set: { [by]: `trim(${printName(by)})` } },
+    { op: "filter", where: `not is_empty(${printName(by)})` },
+    ...steps.slice(at),
+  ];
+}
+
+/** "unnest" on a cell like "red;blue" has to split it first. */
+function splitFirst(steps: Step[], request: string, first: Table | undefined): Step[] | undefined {
+  const at = steps.findIndex((s) => s.op === "unnest");
+  const step = steps[at];
+  if (step?.op !== "unnest" || !first?.columns.includes(step.column) || steps.slice(0, at).some((s) => s.op !== "filter" && s.op !== "sort")) return undefined;
+  const cells = first.rows.map((r) => r[step.column]).filter((v): v is string => typeof v === "string" && v !== "");
+  const sep = SEPARATORS.find(([r]) => r.test(request))?.[1] ?? [";", "|"].find((c) => cells.some((v) => v.includes(c)));
+  if (!sep || !cells.some((v) => v.includes(sep))) return undefined;
+  const into = step.into ?? step.column;
+  return [
+    ...steps.slice(0, at),
+    { op: "derive", set: { [into]: `split(${printName(step.column)}, ${quoteText(sep)})` } },
+    { op: "unnest", column: into },
+    { op: "derive", set: { [into]: `trim(${printName(into)})` } },
+    ...steps.slice(at + 1),
+  ];
+}
+
+/** Totals of the whole table that later steps still compare with single rows. */
+function keepRows(recipe: Recipe, tables: Record<string, Table>): Recipe | undefined {
+  const { before } = columnsBefore(recipe, tables);
+  const at = recipe.steps.findIndex((s) => s.op === "summarize" && !s.by?.length);
+  if (at < 0 || recipe.steps.some((s) => s.from || s.as)) return undefined;
+  const step = recipe.steps[at] as Extract<Step, { op: "summarize" }>;
+  const lost = new Set(before[at].filter((c) => !(c in step.set)));
+  const wants = recipe.steps.slice(at + 1).some((s) => {
+    const e = s.op === "filter" ? tryParse(s.where) : undefined;
+    let hit = false;
+    if (e) walkExpr(e, (x) => { const c = columnOf(x); if (c && lost.has(c)) hit = true; });
+    return hit;
+  });
+  if (!wants || Object.keys(step.set).some((k) => before[at].includes(k))) return undefined;
+  const made = Object.keys(step.set);
+  const steps = recipe.steps.map((s, i): Step => (i === at ? { op: "derive", set: step.set } : s));
+  const chosen = steps.slice(at + 1).some((s) => s.op === "select" || s.op === "summarize");
+  const outputs = recipe.outputs.map((o) => (o.kind === "file" && !o.columns && !chosen && o.format !== "text" ? { ...o, columns: before[at].filter((c) => !made.includes(c)) } : o));
+  return { ...recipe, steps, outputs };
+}
+
+/** count() written after the table was already reduced to one row counts that one row. */
+function countEarlier(steps: Step[]): Step[] | undefined {
+  const at = steps.findIndex((s) => s.op === "summarize" && !s.by?.length);
+  if (at < 0) return undefined;
+  const next = steps.map((s) => ({ ...s })) as Step[];
+  const whole = next[at] as Extract<Step, { op: "summarize" }>;
+  let moved = false;
+  for (let i = at + 1; i < next.length; i++) {
+    const s = next[i];
+    if (s.op === "select") continue;
+    if (s.op !== "derive" || s.from) break;
+    const late = Object.entries(s.set).filter(([k, v]) => { const e = tryParse(v); return !!e && usesAggregate(e) && !hasColumn(e) && !(k in whole.set); });
+    if (!late.length) continue;
+    whole.set = { ...whole.set, ...Object.fromEntries(late) };
+    for (let j = at + 1; j < i; j++) { const c = next[j]; if (c.op === "select") c.columns = [...c.columns, ...late.map(([k]) => k)]; }
+    s.set = Object.fromEntries(Object.entries(s.set).filter(([k]) => !late.some(([l]) => l === k)));
+    moved = true;
+  }
+  return moved ? next.filter((s) => s.op !== "derive" || Object.keys(s.set).length) : undefined;
+}
+
+/** A group's sum over the same group's sum is always 100%; the share is of the whole. */
+function shareOfAll(steps: Step[]): Step[] | undefined {
+  const at = steps.findIndex((s) => s.op === "summarize" && !!s.by?.length);
+  const next = steps[at + 1];
+  if (at < 0 || next?.op !== "derive") return undefined;
+  const totals = Object.entries((steps[at] as Extract<Step, { op: "summarize" }>).set);
+  const same = (a: string, b: string) => { const x = totals.find(([k]) => k === a), y = totals.find(([k]) => k === b); return !!x && !!y && x[1] === y[1]; };
+  let hit = false;
+  const set = Object.fromEntries(Object.entries(next.set).map(([k, v]) => {
+    const root = tryParse(v);
+    const edits: Edit[] = [];
+    if (root) walkExpr(root, (e) => {
+      if (e.k !== "bin" || e.op !== "/") return;
+      const below = columnOf(e.r);
+      if (!below) return;
+      walkExpr(e.l, (x) => { const above = columnOf(x); if (above && same(above, below) && !edits.length) edits.push({ s: e.r.s, e: e.r.e, text: `sum(${printName(below)})` }); });
+    });
+    hit ||= edits.length > 0;
+    return [k, edit(v, edits)];
+  }));
+  return hit ? steps.map((s, i) => (i === at + 1 ? ({ ...next, set } as Step) : s)) : undefined;
+}
+
+const LATE = /\b(latest|newest|most recent|highest|largest|biggest|longest)\b/i;
+const EARLY = /\b(earliest|oldest|lowest|smallest|first|shortest)\b/i;
+/** Sorting newest first and then keeping the last row keeps the oldest. */
+function keepWanted(steps: Step[], request: string): Step[] | undefined {
+  const late = LATE.test(request), early = EARLY.test(request);
+  if (late === early) return undefined;
+  const at = steps.findIndex((s, i) => s.op === "dedupe" && !!s.by?.length && steps[i - 1]?.op === "sort");
+  if (at < 0) return undefined;
+  const dedupe = steps[at] as Extract<Step, { op: "dedupe" }>;
+  const keys = (steps[at - 1] as Extract<Step, { op: "sort" }>).by.filter((k) => !dedupe.by!.includes(k.replace(/\s+(asc|desc)\w*$/i, "").trim()));
+  if (!keys.length) return undefined;
+  const falling = /\sdesc\w*$/i.test(keys[0]);
+  const keep = falling === late ? "first" : "last";
+  return (dedupe.keep ?? "first") === keep ? undefined : steps.map((s, i) => (i === at ? ({ ...dedupe, keep } as Step) : s));
+}
+
+/** lead == 'Greta' when the request names neither a lead nor Greta: a value copied from the sample rows. */
+function inventedCondition(steps: Step[], request: string): Step[] {
+  const said = (words: string) => words.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1).some((w) => new RegExp(`\\b${escapeRe(w.slice(0, Math.max(3, w.length - 2)))}`, "i").test(request));
+  return steps.filter((s) => {
+    if (s.op !== "filter") return true;
+    const e = tryParse(s.where);
+    if (e?.k !== "bin" || e.op !== "==") return true;
+    const col = columnOf(e.l) ?? (e.l.k === "call" ? columnOf(e.l.args[0]?.k === "call" ? e.l.args[0].args[0] : e.l.args[0]) : undefined);
+    return !col || e.r.k !== "lit" || typeof e.r.v !== "string" || e.r.v === "" || said(e.r.v) || said(col.replace(/_/g, " "));
+  });
+}
+
+/** Rows the program worked out itself have no pattern to look for; a match there whose parts are unused only loses rows. */
+function idleMatch(recipe: Recipe): Step[] {
+  return recipe.steps.filter((s, i) => {
+    if (s.op !== "match" || s.as || s.keep === "all" || !recipe.steps.slice(0, i).some((x) => x.op === "summarize")) return true;
+    const parts = [...s.pattern.matchAll(/\(\?<([A-Za-z_]\w*)>/g)].map((m) => m[1]);
+    const rest = JSON.stringify([recipe.steps.slice(i + 1), recipe.outputs]);
+    return (parts.length ? parts : ["match"]).some((n) => new RegExp(`\\b${n}`).test(rest));
+  });
+}
+
+/** "earliest first" and "by start time" need a sort while the start is still there. */
+function timeOrder(recipe: Recipe, request: string, tables: Record<string, Table>): Step[] | undefined {
+  if (recipe.steps.some((s) => s.op === "sort" || s.op === "summarize" || s.from || s.as) || !tables[recipe.inputs[0]?.slot]?.columns.includes("start")) return undefined;
+  if (!/\bearliest (?:start )?first\b|\bby (?:start(?:ing)?(?: time)?|time)\b|\bin (?:time |chronological )?order\b|\bchronological/i.test(request)) return undefined;
+  const at = recipe.steps.findIndex((s) => s.op === "select" || s.op === "limit");
+  const sort: Step = { op: "sort", by: ["start"] };
+  return at < 0 ? [...recipe.steps, sort] : [...recipe.steps.slice(0, at), sort, ...recipe.steps.slice(at)];
+}
+
+/** "map every screen to its total" and "an object of label to number" are keys and values. */
+function keyToValue(recipe: Recipe, request: string, tables: Record<string, Table>): Recipe | undefined {
+  if (!/\bmap(?:s|ping)?\s+(?:every|each|of|from)?\s*(?:the\s+)?\w+\s+to\b|\bobject (?:of|from|mapping) \w+ to\b/i.test(request)) return undefined;
+  const files = recipe.outputs.filter((o) => o.kind === "file" && o.format === "json");
+  const o = files[0];
+  if (files.length !== 1 || o.kind !== "file" || o.shape !== undefined || o.from) return undefined;
+  const cols = o.columns ?? columnsBefore(recipe, tables).final;
+  return cols.length === 2 ? { ...recipe, outputs: recipe.outputs.map((x) => (x === o ? { ...o, shape: { map: { key: cols[0], value: cols[1] } } } : x)) } : undefined;
+}
+
+const UNIT = /^(?:every\s+)?(?:\d{1,3}\s+)?(?:day|daily|weekday|workday|week|weekly|biweekly|fortnight|month|monthly|quarter|quarterly|year|yearly|annually)s?$/i;
+
+export function repairByWording(input: Recipe, ctx: { request: string; intent: TypedIntent; tables: Record<string, Table> }): Repaired {
+  const { tables } = ctx;
+  const request = withoutQuoted(ctx.request);
+  const notes: string[] = [];
+  let recipe = input;
+  const note = (next: Recipe | undefined, text: string) => {
+    if (next && JSON.stringify(next) !== JSON.stringify(recipe)) {
+      recipe = next;
+      notes.push(text);
+    }
+  };
+  const steps = (next: Step[] | undefined) => next && { ...recipe, steps: next };
+  const first = tables[recipe.inputs[0]?.slot];
+  const source = (c: string) => Object.values(tables).filter((t) => t.columns.includes(c)).flatMap((t) => t.rows.slice(0, 2000).map((r) => r[c]));
+  const holdsDates = (c: string) => { const v = source(c).filter((x) => x !== null && x !== ""); return v.length > 0 && v.every((x) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}/.test(x)); };
+  const onlyEmpty = (c: string) => { const v = source(c); return v.includes("") && !v.includes(null) && !v.includes(undefined as never); };
+
+  note(mapExprs(recipe, tables, quoteDates), "read a written date as a date");
+  // The repeat of an "occurrences" step is a word, not a column.
+  note(steps(recipe.steps.map((s) => (s.op === "occurrences" && UNIT.test(s.every.trim()) && !first?.columns.includes(s.every.trim()) ? { ...s, every: quoteText(s.every.trim()) } : s))), "read the repeat as a length of time");
+  // A pattern whose groups were named beside it.
+  note(steps(recipe.steps.map((s) => {
+    if (s.op !== "match" || !s.as || /\(\?</.test(s.pattern)) return s;
+    const names = s.as.split(/[\s,]+/).filter(Boolean);
+    const groups = [...s.pattern.matchAll(/\\.|\[(?:\\.|[^\]])*\]|\((?!\?)/g)].filter((m) => m[0] === "(");
+    if (names.length < 2 || groups.length !== names.length || !names.every((n) => /^[A-Za-z_]\w*$/.test(n))) return s;
+    const pattern = edit(s.pattern, groups.map((m, i) => ({ s: m.index, e: m.index + 1, text: `(?<${names[i]}>` })));
+    const { as: _as, ...rest } = s;
+    void _as;
+    return { ...rest, pattern };
+  })), "named the pattern's parts");
+  note(steps(recipe.steps.map((s) => (s.op === "match" && holdsDates(s.column) && saysWeekend(s.pattern) && !recipe.steps.some((x) => x.from || x.as) ? { op: "filter", where: `is_weekend(${printName(s.column)})` } : s))), "looked up the weekday of each date");
+
+  note(mapExprs(recipe, tables, (x) => weekend(x, holdsDates)), "looked up the weekday of each date");
+  note(mapExprs(recipe, tables, (x) => emptyCells(x, onlyEmpty)), "counts an empty cell as missing");
+  note(steps(recipe.steps.map((s) => (s.op === "filter" ? { ...s, where: differenceDirection(filterDirection(s.where, request), request, false) } : s.op === "derive" ? { ...s, set: Object.fromEntries(Object.entries(s.set).map(([k, v]) => [k, differenceDirection(v, request, true)])) } : s))), "measured the time in the direction the request describes");
+  const places = /\b(one|two|three|[123])[- ]decimals?\b/i.exec(request)?.[1].toLowerCase();
+  if (places) note(mapExprs(recipe, tables, (x) => decimals(x, DIGITS[places])), `rounded to ${places} decimal${DIGITS[places] > 1 ? "s" : ""}, as asked`);
+  if (/\bHH:MM\b/i.test(request))
+    note(mapExprs(recipe, tables, (x) => { const e = tryParse(x); return e?.k === "call" && fnOf(e) === "hour" ? `time_of_day(${x.slice(e.args[0].s, e.args[0].e)})` : x; }), "wrote the time as hours and minutes");
+
+  note(steps(inventedCondition(recipe.steps, ctx.request)), "dropped a condition the request doesn't mention");
+  note(steps(idleMatch(recipe)), "dropped a pattern that nothing used");
+  note(steps(keepWanted(recipe.steps, request)), "keeps the row the request asks for from each group");
+  note(steps(splitFirst(recipe.steps, ctx.request, first)), "split each list so that every entry is counted");
+  note(steps(splitLists(recipe.steps, ctx.request, first)), "split each list so that every entry is counted");
+  note(keepRows(recipe, tables), "compares each row with the whole table's figure");
+  note(steps(countEarlier(recipe.steps)), "counts the rows before they are added up");
+  note(steps(shareOfAll(recipe.steps)), "divides by the total of all groups");
+
+  // Pairs were asked for but only one side is used: the other event would go missing.
+  const later = JSON.stringify([recipe.steps.filter((s) => s.op !== "overlaps"), recipe.outputs]);
+  if (!later.includes("other_") && !/\bpairs?\b/i.test(request)) note(steps(recipe.steps.map((s) => {
+    if (s.op !== "overlaps" || !s.pairs) return s;
+    const { pairs: _pairs, ...rest } = s;
+    void _pairs;
+    return rest;
+  })), "lists every overlapping event once");
+
+  note(steps(timeOrder(recipe, request, tables)), "put the rows in time order, as asked");
+  note(keyToValue(recipe, request, tables), "wrote keys and values, as asked");
+  note(quotedMessage(recipe, ctx.request, tables), "wrote the message exactly as the request quotes it");
+  note(wordedArguments(recipe, ctx.request), "used the row's own value where the draft wrote its name or left it out");
+  note({ ...recipe, outputs: recipe.outputs.filter((o, i) => o.kind !== "action" || !recipe.outputs.slice(0, i).some((p) => JSON.stringify(p) === JSON.stringify(o))) }, "dropped a repeated call");
+  note(listedColumns(recipe, ctx.request, tables), "wrote the columns the request lists");
+  return { recipe, notes };
+}
+
+/** A quoted message such as '<name> is low' is built from those columns as soon as they exist. */
+function quotedMessage(recipe: Recipe, request: string, tables: Record<string, Table>): Recipe | undefined {
+  const found = [...request.matchAll(/(['"\u2018\u201c])([^'"\u2018\u2019\u201c\u201d]*<[a-z_][\w ]*>[^'"\u2018\u2019\u201c\u201d]*)['"\u2019\u201d]/gi)].map((m) => m[2]);
+  const calls = recipe.outputs.filter((o) => o.kind === "action");
+  if (found.length !== 1 || calls.length !== 1 || recipe.steps.some((s) => s.from || s.as)) return undefined;
+  const call = calls[0];
+  if (call.kind !== "action" || call.from) return undefined;
+  const slot = ["text", "body", "message"].find((k) => k in call.args);
+  const names = [...found[0].matchAll(/<([^>]+)>/g)].map((m) => m[1]);
+  if (!slot) return undefined;
+  const { before, final } = columnsBefore(recipe, tables);
+  const after = [...before.slice(1), final];
+  const has = (cols: string[]) => names.every((n) => cols.includes(n));
+  const at = before.length && has(before[0]) ? -1 : after.findIndex(has);
+  if (at < 0 && !(before.length ? has(before[0]) : has(final))) return undefined;
+  // Everything later that only formats is replaced by the message itself; steps that choose rows stay.
+  const others = Object.entries(call.args).filter(([k]) => k !== slot).map(([, v]) => tryParse(v));
+  if (others.some((e) => !e || hasColumn(e))) return undefined;
+  const steps = [...recipe.steps.slice(0, at + 1)];
+  for (const s of recipe.steps.slice(at + 1)) {
+    if (s.op === "select" || s.op === "rename" || s.op === "derive" || s.op === "match" || s.op === "drop") continue;
+    if (s.op !== "filter" && s.op !== "unseen" && s.op !== "sort" && s.op !== "limit") return undefined;
+    steps.push(s);
+  }
+  const parts = found[0].split(/(<[^>]+>)/).filter(Boolean).map((p) => (/^<.+>$/.test(p) ? printName(p.slice(1, -1)) : quoteText(p)));
+  const next = { ...recipe, steps, outputs: recipe.outputs.map((o) => (o === call ? { ...call, args: { ...call.args, [slot]: parts.length === 1 ? parts[0] : `concat(${parts.join(", ")})` } } : o)) };
+  // A kept step may read a column that a dropped one made.
+  const left = columnsBefore(next, tables).before;
+  const broken = next.steps.some((s, i) => {
+    const sources = s.op === "filter" ? [s.where] : s.op === "unseen" ? s.by : s.op === "sort" ? s.by.map((b) => b.replace(/\s+(asc|desc)\w*$/i, "")) : [];
+    let bad = false;
+    for (const x of sources) { const e = tryParse(x); if (!e) bad = true; else walkExpr(e, (y) => { const c = columnOf(y); if (c && !left[i].includes(c)) bad = true; }); }
+    return bad;
+  });
+  return broken ? undefined : next;
+}
+
+function wordedArguments(recipe: Recipe, request: string): Recipe {
+  const { final } = columnsBefore(recipe, {});
+  let steps = recipe.steps;
+  const outputs = recipe.outputs.map((o) => {
+    if (o.kind !== "action") return o;
+    const args = { ...o.args };
+    for (const [k, v] of Object.entries(args)) {
+      const e = tryParse(v);
+      // body: 'body' where a step made a column of that name.
+      if (e?.k === "lit" && e.v === k && recipe.steps.some((s) => s.op === "derive" && k in s.set)) {
+        args[k] = printName(k);
+        const made = steps.findIndex((s) => s.op === "derive" && k in s.set);
+        steps = steps.map((s, i) => (i > made && s.op === "select" && !s.columns.includes(k) ? { ...s, columns: [...s.columns, k] } : s));
+      }
+      // subject 'About your course' is the exact text.
+      const exact = new RegExp(`\\b${escapeRe(k)}(?: is| of|:)?\\s+(?:'([^'<>{}]+)'(?!\\w)|["\u201c]([^"\u201d<>{}]+)["\u201d])`, "i").exec(request);
+      if (exact) args[k] = quoteText(exact[1] ?? exact[2]);
+      // "device as the title"
+      const said = new RegExp(`\\b([A-Za-z_]\\w*) as (?:the |its )?${escapeRe(k)}\\b`, "i").exec(request)?.[1];
+      if (said && e?.k === "call" && fnOf(e) === "concat") {
+        const cols = new Set<string>();
+        walkExpr(e, (x) => { const c = columnOf(x); if (c) cols.add(c); });
+        if (cols.size === 1 && [...cols][0].toLowerCase() === said.toLowerCase()) args[k] = printName([...cols][0]);
+      }
+    }
+    // "Total: " with one figure worked out and never said.
+    const parsed = Object.entries(args).map(([k, v]) => [k, tryParse(v)] as const);
+    const last = steps.at(-1);
+    if (last?.op === "summarize" && !last.by?.length && final.length === 1 && parsed.every(([, e]) => e?.k === "lit")) {
+      const open = parsed.find(([, e]) => e?.k === "lit" && typeof e.v === "string" && /:\s*$/.test(e.v));
+      if (open) args[open[0]] = `concat(${args[open[0]]}, ${printName(final[0])})`;
+    }
+    return { ...o, args };
+  });
+  return { ...recipe, steps, outputs };
+}
+
+const COUNT_NAME = /^(?:rows|row_count|count|number_of_rows|n)$/i;
+/** The file should hold the listed columns, in that order; one differently named column is the missing one. */
+function listedColumns(recipe: Recipe, request: string, tables: Record<string, Table>): Recipe | undefined {
+  const files = recipe.outputs.filter((o) => o.kind === "file" && o.format !== "text" && !(typeof o.shape === "object"));
+  const list = namedColumns(request, Object.values(tables).flatMap((t) => t.columns))?.columns;
+  if (!list || files.length !== 1 || new Set(list).size !== list.length) return undefined;
+  const out = files[0] as Extract<Recipe["outputs"][number], { kind: "file" }>;
+  if (out.from) return undefined;
+  const { final } = columnsBefore(recipe, tables);
+  let steps = recipe.steps;
+  let have = out.columns ?? final;
+  let missing = list.filter((c) => !have.includes(c));
+  if (missing.length === 1 && have.length === list.length - 1 && COUNT_NAME.test(missing[0])) {
+    const at = steps.findIndex((s) => s.op === "summarize" && !s.by?.length);
+    if (at >= 0 && !steps.slice(at + 1).some((s) => s.op !== "derive" && s.op !== "select")) {
+      steps = steps.map((s, i) => (i === at && s.op === "summarize" ? { ...s, set: { [missing[0]]: "count()", ...s.set } } : i > at && s.op === "select" ? { ...s, columns: [...s.columns, missing[0]] } : s));
+      have = [...have, missing[0]];
+      missing = [];
+    }
+  }
+  const extra = have.filter((c) => !list.includes(c));
+  if (missing.length === 1 && extra.length === 1 && !final.includes(missing[0])) steps = [...steps, { op: "rename", map: { [extra[0]]: missing[0] } }];
+  else if (missing.length) return undefined;
+  if (!missing.length && !extra.length && have.join() === list.join() && steps === recipe.steps) return undefined;
+  return { ...recipe, steps, outputs: recipe.outputs.map((o) => (o === out ? { ...out, columns: list } : o)) };
+}

@@ -41,26 +41,56 @@ export function templateKeys(request: string): { keys: string[]; at: number } | 
   return keys.length ? { keys, at: m.index } : undefined;
 }
 
-/** "with columns a,b,c" or "columns: a, b" — an explicit, ordered column list. */
-export function namedColumns(request: string): { columns: string[]; at: number } | undefined {
-  const id = "`?[A-Za-z_][\\w.-]*`?";
-  const m = new RegExp(
-    `(?:\\b(?:with|only|keeping|containing|having)\\s+(?:only\\s+)?(?:the\\s+)?(?:\\w+\\s+)?columns?\\s*:?\\s+|\\bcolumns?\\s*:\\s*)(${id}(?:\\s*,\\s*${id})*(?:\\s*,?\\s+and\\s+${id})?)`,
-    "i",
-  ).exec(request);
-  if (!m) return undefined;
-  // Keep one separator style: "a,b" or "a, b and c". In "name,email, retaining
-  // the first row" the list ends at email, where ", " starts a new clause.
-  const parts = m[1].split(/(\s*,\s*|\s+and\s+)/);
-  const columns = [parts[0]];
-  const style = parts[1]?.includes(" ") ? "spaced" : "tight";
-  for (let i = 1; i + 1 < parts.length; i += 2) {
-    const sep = parts[i];
-    if ((sep.includes(" ") ? "spaced" : "tight") !== style && !/and/.test(sep)) break;
-    columns.push(parts[i + 1]);
+const COLUMN = /^`?([A-Za-z_][\w.-]*?)`?(?=$|[\s,.;:])/;
+const NOT_COLUMN = /^(?:and|or|then|only|the|a|an|all|its|their|every|each|sorted|ordered|one|no|any)$/i;
+/** Names separated by commas or "and", up to the word that starts the next clause. */
+function readNames(text: string): string[] {
+  const out: string[] = [];
+  let rest = text;
+  let style: string | undefined;
+  for (;;) {
+    const name = COLUMN.exec(rest);
+    if (!name || NOT_COLUMN.test(name[1])) return out;
+    const after = rest.slice(name[0].length);
+    if (!/^\s*(?:$|[,.;:]|(?:and|for|from|of|in|which|that|as|using|where|with)\b)/.test(after)) return out;
+    out.push(name[1]);
+    const sep = /^(\s*,\s*(?:and\s+)?|\s+and\s+)/.exec(after)?.[1];
+    if (!sep) return out;
+    // One separator style: in "name,email, retaining" the list ends at email.
+    const kind = /\s/.test(sep) ? "spaced" : "tight";
+    if (style && style !== kind && !/and/.test(sep)) return out;
+    style ??= kind;
+    rest = after.slice(sep.length);
   }
-  const clean = columns.map((c) => c.replace(/`/g, "").replace(/[.]$/, "").trim()).filter(Boolean);
-  return clean.length >= 2 ? { columns: clean, at: m.index } : undefined;
+}
+
+/**
+ * The columns a file was asked to hold: "with columns a,b", "columns: a, b" or,
+ * when at least one name is a real column of the data, "out.csv with a and b"
+ * and "out.csv: a, b". Those looser forms are marked, so a check can treat a
+ * difference as a warning.
+ */
+export function namedColumns(request: string, known: string[] = []): { columns: string[]; at: number; loose?: boolean } | undefined {
+  // "total (sum of fee)" explains total; the list goes on after the bracket.
+  const text = request.replace(/ \([^()]*\)/g, "");
+  const strict = /(?:\b(?:with|only|keeping|containing|having)\s+(?:only\s+)?(?:the\s+)?(?:\w+\s+)?columns?\s*:?\s+|\bcolumns?\s*:\s*)/gi;
+  for (const m of text.matchAll(strict)) {
+    const columns = readNames(text.slice(m.index + m[0].length));
+    if (columns.length >= 2) return { columns, at: request.indexOf(m[0]) >= 0 ? request.indexOf(m[0]) : m.index };
+  }
+  if (!known.length) return undefined;
+  const file = "[\\w-]+\\.(?:csv|tsv|json)";
+  for (const m of request.matchAll(new RegExp(`\\b${file}\\s*\\(([^()]*)\\)`, "gi"))) {
+    const columns = readNames(m[1]);
+    if (columns.length >= 2 && columns.some((c) => known.includes(c))) return { columns, at: m.index, loose: true };
+  }
+  const loose = new RegExp(`(?:\\b${file}(?:\\s+(?:with|holding|containing)\\s+(?:just\\s+|only\\s+)?|\\s*:\\s*|\\s+for\\s+${file}\\s*:\\s*)|\\bcolumns\\s+)`, "gi");
+  for (const m of text.matchAll(loose)) {
+    if (/\b(?:by|on|of)\s*$/i.test(text.slice(0, m.index))) continue;
+    const columns = readNames(text.slice(m.index + m[0].length));
+    if (columns.length >= 2 && (columns.some((c) => known.includes(c)) || /_|^(?:rows|total|count)$/.test(columns[0]))) return { columns, at: Math.max(0, request.indexOf(m[0])), loose: true };
+  }
+  return undefined;
 }
 
 export function mentionedFiles(request: string): string[] {
@@ -134,7 +164,7 @@ export function checkProperties(args: {
       });
   }
   // The column list the user wrote, e.g. "with columns sku,quantity".
-  const named = namedColumns(request);
+  const named = namedColumns(request, Object.values(inputs).flatMap((t) => t.columns));
   if (named && base) {
     const tables = base.outputs.filter((o) => o.kind === "file" && (o.format === "csv" || o.format === "tsv" || (o.format === "json" && Array.isArray(o.value) && o.value.every((x) => x && typeof x === "object")))) as Extract<RunResult["outputs"][number], { kind: "file" }>[];
     const near = tables.filter((o) => {
@@ -146,7 +176,7 @@ export function checkProperties(args: {
       results.push({
         name: `${o.name} has the columns you listed`,
         passed: ok,
-        fatal: !ok,
+        fatal: !ok && !named.loose,
         detail: ok ? named.columns.join(", ") : `expected ${named.columns.join(", ")}, wrote ${o.table.columns.join(", ")}`,
         hint: ok
           ? undefined

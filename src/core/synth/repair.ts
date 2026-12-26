@@ -49,7 +49,7 @@ export function columnsBefore(recipe: Recipe, tables: Record<string, { columns: 
 }
 
 /** Rewrite every expression of a recipe; f sees the columns in scope. */
-function mapExprs(recipe: Recipe, tables: Record<string, Table>, f: (source: string, columns: string[], at: "step" | "arg") => string): Recipe {
+export function mapExprs(recipe: Recipe, tables: Record<string, Table>, f: (source: string, columns: string[], at: "step" | "arg") => string): Recipe {
   const { before, final } = columnsBefore(recipe, tables);
   const over = (m: Record<string, string>, cols: string[], at: "step" | "arg" = "step") => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, f(v, cols, at)]));
   const steps = recipe.steps.map((s, i): Step => {
@@ -86,14 +86,14 @@ function mapExprs(recipe: Recipe, tables: Record<string, Table>, f: (source: str
   return { ...recipe, steps, outputs };
 }
 
-const tryParse = (source: string): Expr | undefined => {
+export const tryParse = (source: string): Expr | undefined => {
   try {
     return parseExpr(source);
   } catch {
     return undefined;
   }
 };
-const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** full name -> `full name`, only where the source doesn't parse without it. */
 export function quoteSpacedColumns(source: string, columns: string[]): string {

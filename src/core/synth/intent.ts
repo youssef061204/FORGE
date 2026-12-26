@@ -38,7 +38,8 @@ const NOT_MAIL = /\b(notification|alert|ping|reminder|heads[- ]up|nudge)\b/i;
 
 function mailEffects(text: string): CapabilityId[] {
   const found = new Set<CapabilityId>();
-  const drafting = /\bdraft(?:s|ing)?\b/i.test(text) && !/\b(?:do not|don't|never|without)\b[^.,;]{0,20}\bdraft/i.test(text) && !/\bdraft nothing\b/i.test(text);
+  // "still drafting" is a status, not an instruction.
+  const drafting = /(?<!\b(?:still|is|are|was|were|be|being|been|currently|status)\s)\bdraft(?:s|ing)?\b/i.test(text) && !/\b(?:do not|don't|never|without)\b[^.,;]{0,20}\bdraft/i.test(text) && !/\bdraft nothing\b/i.test(text);
   if (drafting) found.add("email.draft");
   const imperative = "(?:^|[.;:,!?]\\s*|\\b(?:and|then|please|to|also|can you|could you)\\s+)";
   const send =
@@ -174,6 +175,6 @@ export function allowedSteps(request: string, intent: TypedIntent, inputs: { cou
   if (intent.limited || /\b\d+\b/.test(t)) ops.push("limit");
   if (intent.once) ops.push("unseen");
   if (/\b(overlap\w*|clash\w*|conflict\w*|double[- ]?book\w*|collid\w*|collision|same time|at once)\b/i.test(t)) ops.push("overlaps");
-  if (/\b(repeat\w*|recur\w*|occurrences?|how often|every (?:date|day it))\b/i.test(t)) ops.push("occurrences");
+  if (/\b(?:each|every)\s+(?:\w+\s+)?(?:days?|weeks?|months?|years?)\b[^.]*\b(?:starting|until|through|last)\b/i.test(t) || /\b(repeat\w*|recur\w*|occurrences?|how often|every (?:date|day it))\b/i.test(t)) ops.push("occurrences");
   return ops;
 }
