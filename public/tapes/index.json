@@ -7,7 +7,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:28:56.756Z"
+    "recordedAt": "2026-12-26T09:02:23.432Z"
   },
   {
     "name": "catalog-2",
@@ -17,7 +17,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:29:11.824Z"
+    "recordedAt": "2026-12-26T09:02:30.824Z"
   },
   {
     "name": "catalog-3",
@@ -27,7 +27,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:29:35.636Z"
+    "recordedAt": "2026-12-26T09:02:54.976Z"
   },
   {
     "name": "contacts-1",
@@ -37,7 +37,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:25:37.628Z"
+    "recordedAt": "2026-12-26T08:59:26.521Z"
   },
   {
     "name": "contacts-2",
@@ -47,7 +47,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:25:54.791Z"
+    "recordedAt": "2026-12-26T08:59:44.364Z"
   },
   {
     "name": "contacts-3",
@@ -57,7 +57,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:26:07.159Z"
+    "recordedAt": "2026-12-26T08:59:56.470Z"
   },
   {
     "name": "expenses-1",
@@ -67,7 +67,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:23:55.666Z"
+    "recordedAt": "2026-12-26T08:58:44.082Z"
   },
   {
     "name": "expenses-2",
@@ -77,7 +77,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:24:14.286Z"
+    "recordedAt": "2026-12-26T08:58:59.785Z"
   },
   {
     "name": "expenses-3",
@@ -87,7 +87,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:25:26.705Z"
+    "recordedAt": "2026-12-26T08:59:17.203Z"
   },
   {
     "name": "inbox-1",
@@ -97,7 +97,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:31:08.994Z"
+    "recordedAt": "2026-12-26T08:57:10.454Z"
   },
   {
     "name": "inbox-2",
@@ -107,7 +107,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:31:18.375Z"
+    "recordedAt": "2026-12-26T08:57:27.195Z"
   },
   {
     "name": "inbox-3",
@@ -117,7 +117,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:31:42.717Z"
+    "recordedAt": "2026-12-26T08:57:49.402Z"
   },
   {
     "name": "inventory-1",
@@ -127,7 +127,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:28:13.208Z"
+    "recordedAt": "2026-12-26T09:01:39.392Z"
   },
   {
     "name": "inventory-2",
@@ -137,7 +137,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:28:20.918Z"
+    "recordedAt": "2026-12-26T09:01:46.150Z"
   },
   {
     "name": "inventory-3",
@@ -147,7 +147,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:28:37.764Z"
+    "recordedAt": "2026-12-26T09:02:09.526Z"
   },
   {
     "name": "orders-1",
@@ -157,7 +157,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:22:16.424Z"
+    "recordedAt": "2026-12-26T08:57:56.872Z"
   },
   {
     "name": "orders-2",
@@ -166,8 +166,8 @@
     "request": "Show total sales per region as a bar chart, and save region-sales.csv.",
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
-    "outcome": "failed",
-    "recordedAt": "2026-11-17T18:23:05.204Z"
+    "outcome": "review",
+    "recordedAt": "2026-12-26T08:58:09.092Z"
   },
   {
     "name": "orders-3",
@@ -177,7 +177,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:23:31.611Z"
+    "recordedAt": "2026-12-26T08:58:29.074Z"
   },
   {
     "name": "serverlog-1",
@@ -187,7 +187,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:27:10.678Z"
+    "recordedAt": "2026-12-26T09:00:51.345Z"
   },
   {
     "name": "serverlog-2",
@@ -197,7 +197,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:27:26.627Z"
+    "recordedAt": "2026-12-26T09:01:03.244Z"
   },
   {
     "name": "serverlog-3",
@@ -207,7 +207,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:27:41.269Z"
+    "recordedAt": "2026-12-26T09:01:13.008Z"
   },
   {
     "name": "survey-1",
@@ -217,7 +217,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:29:50.481Z"
+    "recordedAt": "2026-12-26T09:03:06.133Z"
   },
   {
     "name": "survey-2",
@@ -227,7 +227,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:30:02.220Z"
+    "recordedAt": "2026-12-26T09:03:13.669Z"
   },
   {
     "name": "survey-3",
@@ -237,7 +237,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:30:13.722Z"
+    "recordedAt": "2026-12-26T09:03:25.321Z"
   },
   {
     "name": "tickets-1",
@@ -247,7 +247,7 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:26:19.639Z"
+    "recordedAt": "2026-12-26T09:00:03.039Z"
   },
   {
     "name": "tickets-2",
@@ -256,8 +256,8 @@
     "request": "For closed tickets, average the days from opened to closed per agent, rounded to 1 decimal. Save agent-speed.csv.",
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
-    "outcome": "failed",
-    "recordedAt": "2026-11-17T18:26:36.770Z"
+    "outcome": "review",
+    "recordedAt": "2026-12-26T09:00:18.882Z"
   },
   {
     "name": "tickets-3",
@@ -267,6 +267,6 @@
     "provenance": "recorded",
     "model": "qwen2.5:7b-instruct",
     "outcome": "review",
-    "recordedAt": "2026-11-17T18:27:00.958Z"
+    "recordedAt": "2026-12-26T09:00:41.146Z"
   }
 ]

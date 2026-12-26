@@ -195,5 +195,5 @@ INFO lines in a list of warnings, two rows for one person, and a missing sort.
 Each cause was general and is now a repair. One sample had no answer to show,
 because everyone in its data had a phone number, so two people lost theirs.
 After each round of repairs every sample was recorded again on that version,
-three rounds in all, so the samples show FORGE on requests it was tuned on.
+four times in all, so the samples show FORGE on requests it was tuned on.
 The test sets, not the samples, measure how often it is right.
