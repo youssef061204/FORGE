@@ -412,6 +412,17 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     const applied = (notes: string[]) => {
       for (const note of notes) emit({ t: "check.result", id: c.id, kind: "property", name: "Host repair", passed: true, detail: note });
     };
+    // The file decides its own format; a draft that misnames it is not wrong about anything else.
+    for (const spec of c.recipe.inputs) {
+      const file = files.find((f) => f.slot === spec.slot);
+      if (!file || spec.format === file.format) continue;
+      try {
+        loadInputs({ ...c.recipe, inputs: [spec] }, [file]);
+      } catch {
+        spec.format = file.format;
+        delete spec.path;
+      }
+    }
     say(c.recipe);
     const spelled = repairIdioms(c.recipe, { request, tables });
     const fixed = repairDraft(spelled.recipe, { request, intent: typed, tables, actions: specs.map((a) => a.op) });
@@ -419,7 +430,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     let draft: Recipe = worded.recipe;
     let inputs: Inputs;
     try {
-      inputs = loadInputs(parsed.recipe, files);
+      inputs = loadInputs(c.recipe, files);
     } catch (error) {
       reject(c, "type", [{ code: "INPUT", where: "inputs", message: error instanceof Error ? error.message : "input could not be read" }]);
       return false;

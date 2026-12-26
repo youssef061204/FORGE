@@ -186,3 +186,11 @@ done after the published run, so it can't be credited to that score.
 **D29. The first run is the headline, for good.** Test set 3 was run once at
 `99e1652` before any failure was read. Later runs on it appear beside that
 number, labelled, and never replace it.
+
+**D30. The samples are checked, not just recorded.** All 27 sample builds on
+the new version reached review, and reading them showed four with a wrong
+result: a search that missed "URGENT", a date applied to only one of two
+choices, a path that swallowed half the message, and INFO lines in a list of
+warnings. Each cause was general and is now a repair. A fifth sample had no
+right answer to show, because everyone in its data had a phone number. All
+samples were then recorded again, once, on the same version.

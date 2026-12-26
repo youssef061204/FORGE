@@ -130,3 +130,26 @@ describe("the clock, schedules and routing", () => {
     expect(decideRoute({ ...base, request: "List the older orders" }).route).toBe("CLARIFY");
   });
 });
+
+describe("everyday requests the samples got wrong", () => {
+  const mail = table([{ id: "1", subject: "URGENT: pump", state: "open", day: "2027-05-20" }, { id: "2", subject: "Urgent tap", state: "waiting", day: "2027-05-01" }, { id: "3", subject: "urgent valve", state: "open", day: "2027-05-02" }, { id: "4", subject: "Lunch", state: "done", day: "2027-05-01" }]);
+  const ids = (where: string, request: string) => after(request, build([{ op: "filter", where }, { op: "select", columns: ["id"] }]), { t: mail });
+  it("searches without regard to case, unless the request quotes the text", () => {
+    expect(ids("contains(subject, 'urgent')", "emails with urgent in the subject")).toEqual(["id", "1", "2", "3"]);
+    expect(ids("contains(subject, 'urgent')", "emails with 'urgent' in the subject")).toEqual(["id", "3"]);
+  });
+  it("applies a later condition to both choices", () => {
+    const where = "state == 'open' or state == 'waiting' and day <= '2027-05-03'";
+    expect(ids(where, "open or waiting jobs up to 3 May")).toEqual(["id", "2", "3"]);
+    expect(ids(where, "all open jobs, and waiting ones up to 3 May")).toEqual(["id", "1", "2", "3"]);
+  });
+  const log = table([{ line: "08:01 WARN /cart cache miss" }, { line: "08:02 ERROR /health timed out" }, { line: "08:03 INFO GET /cart 200" }]);
+  it("keeps a path to one word and names the only unnamed part", () => {
+    expect(after("", build([{ op: "match", column: "line", pattern: "ERROR (?<path>.+) (?<message>.+)$" }, { op: "select", columns: ["path", "message"] }]), { t: log })).toEqual(["path,message", "/health,timed out"]);
+    expect(after("", build([{ op: "match", column: "line", pattern: "(WARN|ERROR) (?<path>.*)" }, { op: "select", columns: ["path", "level"] }]), { t: log })).toEqual(["path,level", "/cart,WARN", "/health,ERROR"]);
+  });
+  it("leaves the pattern alone when one word would lose a line", () => {
+    const r = build([{ op: "match", column: "line", pattern: "INFO (?<path>.*) 200$" }, { op: "select", columns: ["path"] }]);
+    expect(after("", r, { t: log })).toEqual(["path", "GET /cart"]);
+  });
+});
