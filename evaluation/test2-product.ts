@@ -54,7 +54,7 @@ export async function runProductMission(m: Mission, transport: OllamaTransport, 
 
   const fileRows = m.files.map((f) => repo.addFile(f.name, f.format, f.text));
   for (const t of m.installed) {
-    const ids = Object.values(t.files).map((name) => fileRows.find((f) => f.name === name)!.id);
+    const ids = Object.values(t.files).map((name) => (fileRows.find((f) => f.name === name) ?? repo.addFile(name, "csv", "")).id);
     const grants = defaultGrants(t.recipe, t.files, ops);
     repo.install({ name: t.name, description: t.description, requestKey: requestKey(t.request), hash: recipeHash(t.recipe), recipe: t.recipe, english: [], passport: passportFor(grants), grants, examples: [], buildId: "seed", fileIds: ids });
   }

@@ -28,6 +28,7 @@ import { changesTool, decideRoute, findExtendTarget, requestKey } from "./route"
 import { allowedSteps, readIntent } from "./intent";
 import { findReusable } from "./reuse";
 import { repairDraft, repairFrom, type Repaired } from "./repair";
+import { repairIdioms } from "./idioms";
 import { repairByWording } from "./wording";
 import { findCounterexamples } from "../verify/counterexamples";
 import { recipeJsonSchema } from "../recipe/schema";
@@ -403,8 +404,9 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
       for (const note of notes) emit({ t: "check.result", id: c.id, kind: "property", name: "Host repair", passed: true, detail: note });
     };
     say(c.recipe);
-    const fixed = repairDraft(c.recipe, { request, intent: typed, tables, actions: specs.map((a) => a.op) });
-    const worded = repairByWording(fixed.recipe, { request, intent: typed, tables });
+    const spelled = repairIdioms(c.recipe, { request, tables });
+    const fixed = repairDraft(spelled.recipe, { request, intent: typed, tables, actions: specs.map((a) => a.op) });
+    const worded = repairByWording(fixed.recipe, { request, intent: typed, tables, now });
     let draft: Recipe = worded.recipe;
     let inputs: Inputs;
     try {
@@ -415,7 +417,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
     }
     const schemas = Object.fromEntries(Object.entries(inputs).map(([k, t]) => [k, schemaOf(profileTable(t))]));
     // Compile and try the draft, applying at most a few single-reading corrections.
-    const notes = [...fixed.notes, ...worded.notes];
+    const notes = [...spelled.notes, ...fixed.notes, ...worded.notes];
     for (let round = 0; ; round++) {
       let problem: { stage: string; diagnostics: Diagnostic[] };
       try {

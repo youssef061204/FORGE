@@ -435,14 +435,17 @@ export class SafeRegex {
     return { index: matched[0], end: matched[1], groups, named };
   }
 
+  /** $1, \\1 and $<name> in the replacement stand for the matched part. */
   replaceAll(input: string, replacement: string): string {
+    const fill = (m: { groups: (string | undefined)[]; named: Record<string, string | undefined> }) =>
+      /[$\\]/.test(replacement) ? replacement.replace(/(?:\$|\\{1,2})(\d)|\$<(\w+)>/g, (all, n?: string, name?: string) => (n !== undefined ? (Number(n) <= this.groupCount ? (m.groups[Number(n)] ?? "") : all) : name! in m.named ? (m.named[name!] ?? "") : all)) : replacement;
     let out = "";
     let pos = 0;
     let guard = 0;
     while (pos <= input.length && guard++ <= input.length + 1) {
       const m = this.exec(input.slice(pos));
       if (!m) break;
-      out += input.slice(pos, pos + m.index) + replacement;
+      out += input.slice(pos, pos + m.index) + fill(m);
       const advance = m.end === m.index ? 1 : m.end;
       if (m.end === m.index) out += input.slice(pos + m.index, pos + m.index + 1);
       pos += advance;

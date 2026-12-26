@@ -83,9 +83,9 @@ function step(s: Step, i: number, src: string, out: string): string {
       break;
     case "derive":
       L(`const ${out}: Row[] = [];`);
-      L(`for (const r0 of T) { const r: Row = { ...r0 };`);
+      L(`for (const [i, r0] of T.entries()) { const r: Row = { ...r0 }; H.row = i + 1;`);
       for (const [col, x] of Object.entries(s.set)) L(`  r[${S(col)}] = ${e(x)};`);
-      L(`  ${out}.push(r); }`);
+      L(`  ${out}.push(r); } H.row = undefined;`);
       break;
     case "select":
       L(`const ${out} = T.map((r) => ({ ${s.columns.map((c) => `${S(c)}: H.own(r, ${S(c)})`).join(", ")} }));`);

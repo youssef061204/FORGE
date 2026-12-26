@@ -43,7 +43,7 @@ function mailEffects(text: string): CapabilityId[] {
   if (drafting) found.add("email.draft");
   const imperative = "(?:^|[.;:,!?]\\s*|\\b(?:and|then|please|to|also|can you|could you)\\s+)";
   const send =
-    new RegExp(`${imperative}(?:e-?mail|mail|forward)\\s+(?!(?:addresses|address|column|subjects?|from|domains?)\\b)\\S`, "i").exec(text) ??
+    new RegExp(`${imperative}(?:e-?mail|mail|forward)\\s+(?!(?:addresses|address|column|subjects?|from|domains?|and|or|with|is|are)\\b)\\S`, "i").exec(text) ??
     new RegExp(`\\bsend(?:ing)?\\b(?!\\s+me\\b)[^.]{0,60}\\b(?:to\\s+(?:\\w+\\s+){0,4}(?:at\\s+)?${ADDRESS}|(?:an?|the|this|that|one|each|every)\\s+(?:\\w+\\s+){0,2}e-?mail\\b)`, "i").exec(text) ??
     /\bsend\s+(?:it|them|this|that|everyone|each \w+|all \w+)?\s*(?:by|via|as an?)\s+(?:e-?mail|attachment)/i.exec(text) ??
     /\bsend\s+(?:an?\s+)?(?:\w+\s+)?e-?mail\b/i.exec(text) ??
