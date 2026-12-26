@@ -49,8 +49,8 @@ Connect an assistant: `claude mcp add --transport http forge http://127.0.0.1:31
 
 1. **Understand.** FORGE profiles the file without a model, then one short
    model call restates the request and lists the capabilities it needs. A
-   request to send email, post to Slack or fetch a URL ends as *"FORGE can't
-   do this yet"*. It is never quietly turned into a saved file.
+   request that needs a service you haven't connected ends by naming it. It is
+   never quietly turned into a saved file.
 2. **Draft.** Five drafts stream in, in a recipe language a 7B model writes
    well: a flat list of `filter`, `derive`, `summarize`, `join`, `match`… with
    short expressions like `num(quantity) * num(price)`.
@@ -112,12 +112,16 @@ prompts, examples or tuning. The development set was iterated on, so read it as
 a ceiling. Failures are kept, with their tapes, and replay on the Scorecard
 page.
 
-The sealed holdout was written for the earlier runtime. 42 of its 100
-missions need Gmail/calendar connectors, notifications, schedules or reuse of
-installed tools, which FORGE 2 doesn't have yet, and they count as failures.
-On the 58 it can represent, it solved 17. That gap, and its 19
-verified-but-wrong results, are the honest measure of where FORGE 2 stands on
-unfamiliar data ([details](docs/EVALUATION.md#sealed-holdout)).
+Quote test set 3's first run: 200 requests frozen before the work they measure,
+run once before anyone read a failure. A quarter of its results passed every
+check and were still wrong, because drafts from one model share its habits.
+That is why you see real rows before you approve anything
+([what failed and why](docs/EVALUATION.md#test-set-3-200-requests)).
+
+The sealed holdout was written for the earlier runtime and run once, before
+FORGE 2 had connectors, schedules or reuse of installed tools. 42 of its 100
+missions need those and count as failures; on the other 58 it solved 17
+([details](docs/EVALUATION.md#sealed-holdout)).
 
 ## Security in brief
 

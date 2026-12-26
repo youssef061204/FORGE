@@ -168,3 +168,21 @@ as files) is committed at `e37c40b`. Development used a separate unfrozen set
 (`evaluation/dev2`) and the validation set, which is now treated as
 development data. Test set 2 was written by the same author as the code; that
 is disclosed wherever its number appears.
+
+**D27. The host repairs drafts; it never guesses.** A 7B model gets the idea
+right far more often than the spelling. When a draft has exactly one possible
+reading that the language refuses, FORGE rewrites it, says so in the build
+log, and checks and shows the rewritten program. The request's own words may
+decide between readings (which time is subtracted from which, what a quoted
+message says). A repair may not depend on a mission, a file name or a phrase
+from a test.
+
+**D28. Idioms from other languages are translated.** Reading test set 3's
+failures showed drafts written as SQL or pandas: `date_trunc`, `split(x)[1]`,
+`row_number()`, `in (select …)`. Each has one exact equivalent, so
+`src/core/synth/idioms.ts` translates it before the other repairs. This was
+done after the published run, so it can't be credited to that score.
+
+**D29. The first run is the headline, for good.** Test set 3 was run once at
+`99e1652` before any failure was read. Later runs on it appear beside that
+number, labelled, and never replace it.

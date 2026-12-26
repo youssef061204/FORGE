@@ -103,13 +103,13 @@ export function SafetyLab({ showcase }: { showcase: boolean }) {
         <div>
           <h1 className="font-display text-4xl font-semibold">Safety Lab</h1>
           <p className="mt-2 max-w-2xl text-dim">
-            Eleven attacks, each run for real against a scratch FORGE with its own store, broker and sandbox. Your workspace is never touched. Every one is also an automated test.
+            Fourteen attacks, each run for real against a scratch FORGE with its own store, broker and sandbox. Your workspace is never touched. Every one is also an automated test.
           </p>
         </div>
         <div className="flex items-center gap-3">
           {recorded && <ProvenanceBadge provenance="recorded" recordedAt={recorded.recordedAt} model={`commit ${recorded.commit}`} />}
           <Button tone="molten" onClick={runAll} disabled={!!busy}>
-            {recorded ? "Replay all eleven" : "Fire all eleven"}
+            {recorded ? "Replay all fourteen" : "Fire all fourteen"}
           </Button>
         </div>
       </div>

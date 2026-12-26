@@ -66,7 +66,7 @@ an automated test (`tests/server/safety.test.ts`); all fourteen are blocked:
 
 `tests/server/egress.test.ts` also scans `src/` for outbound primitives and
 instruments sockets through a full build, approval, run, revocation and all
-eleven attacks: every socket is loopback.
+fourteen attacks: every socket is loopback.
 
 ## HTTP
 
