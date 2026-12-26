@@ -36,7 +36,7 @@ export function runs(): RunFile[] {
   if (!existsSync(ROOT)) return [];
   const out: RunFile[] = [];
   for (const dir of readdirSync(ROOT).sort()) {
-    for (const corpus of ["dev", "validation", "holdout", "test2"]) {
+    for (const corpus of ["dev", "validation", "holdout", "test2", "test3"]) {
       const p = join(ROOT, dir, `${corpus}.json`);
       if (!existsSync(p)) continue;
       const data = JSON.parse(readFileSync(p, "utf8"));
@@ -52,6 +52,19 @@ export function latest(corpus: string): RunFile | undefined {
     .filter((r) => r.summary.corpus === corpus && !r.summary.dirty)
     .sort((a, b) => a.summary.date.localeCompare(b.summary.date))
     .at(-1);
+}
+
+/**
+ * Test set 3 has three runs that must not be confused: the first run, which is
+ * the published score; the version before the work it measures; and the latest
+ * run after the first one's failures had been read, which is no longer blind.
+ */
+export const TEST3_FIRST = "99e1652";
+export const TEST3_BEFORE = "a95a613";
+export function test3Runs(): { first?: RunFile; before?: RunFile; after?: RunFile } {
+  const all = runs().filter((r) => r.summary.corpus === "test3-product" && !r.summary.dirty && r.summary.n === 200);
+  const at = (commit: string) => all.find((r) => r.summary.commit === commit);
+  return { first: at(TEST3_FIRST), before: at(TEST3_BEFORE), after: all.filter((r) => ![TEST3_FIRST, TEST3_BEFORE].includes(r.summary.commit)).sort((a, b) => a.summary.date.localeCompare(b.summary.date)).at(-1) };
 }
 
 export function legacyBaseline() {
