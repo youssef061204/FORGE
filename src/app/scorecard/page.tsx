@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { latest, legacyBaseline, runs, type RunFile } from "@/server/results";
+import { latest, test3Runs, legacyBaseline, runs, type RunFile } from "@/server/results";
 import { Eyebrow, Panel } from "@/ui/primitives";
 
 export const metadata = { title: "Scorecard" };
@@ -94,6 +94,7 @@ export default function Scorecard() {
   const t2 = latest("test2-product");
   const t2base = latest("test2-files");
   const legacy = legacyBaseline();
+  const t3 = test3Runs();
   const all = runs().filter((r) => !r.summary.dirty);
   const failures = val ? val.results.filter((r) => r.status !== "passed") : [];
   const categories = val?.summary.byCategory;
@@ -105,6 +106,43 @@ export default function Scorecard() {
           Every number here is read from a committed result file under evaluation/results and comes with the command that reproduces it. The validation set was frozen by hash before its first run and is never used for prompts, examples or tuning.
         </p>
       </div>
+      {t3.first && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Headline run={t3.first} label="Test set 3, first run (200 requests, frozen first)" note="Files, mail, calendar, monitors, installed tools and decisions, written by the same author as the code and frozen by hash before the synthesis work it measures. This run happened once, before anyone read a failure. It is the number to quote." />
+          <div className="grid gap-5">
+            {t3.before && (
+              <Panel className="p-6">
+                <Eyebrow>The same 200 on the version before</Eyebrow>
+                <div className="mt-2 flex items-baseline gap-3">
+                  <span className="font-display text-5xl font-semibold text-dim">{pct(t3.before.summary.passRate)}</span>
+                  <span className="num text-dim">
+                    {t3.before.summary.passed} of {t3.before.summary.n}
+                  </span>
+                </div>
+                <p className="mt-2 text-[14px] text-dim">Commit {t3.before.summary.commit}, same model and computer. {t3.before.summary.verifiedFalseSuccess} results passed every check and were still wrong, against {t3.first.summary.verifiedFalseSuccess} in the first run.</p>
+              </Panel>
+            )}
+            {t3.after && (
+              <Panel className="p-6">
+                <Eyebrow>Again, after the failures were read</Eyebrow>
+                <div className="mt-2 flex items-baseline gap-3">
+                  <span className="font-display text-5xl font-semibold text-dim">{pct(t3.after.summary.passRate)}</span>
+                  <span className="num text-dim">
+                    {t3.after.summary.passed} of {t3.after.summary.n}
+                  </span>
+                </div>
+                <p className="mt-2 text-[14px] text-dim">Commit {t3.after.summary.commit}. The first run&apos;s failures were read and their general causes fixed, so this is a ceiling, not an estimate.</p>
+              </Panel>
+            )}
+          </div>
+        </div>
+      )}
+      {t3.first && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Breakdown title="Test set 3, first run, by category" data={t3.first.summary.byCategory} />
+          <Breakdown title="Test set 3, first run, by phrasing" data={t3.first.summary.byPhrasing} />
+        </div>
+      )}
       {t2 && (
         <div className="grid gap-5 lg:grid-cols-2">
           <Headline run={t2} label="Test set 2, end to end (frozen before connectors)" note="50 missions: files, mail, calendar, monitors with scheduled ticks, installed-tool reuse and changes, and connect, clarify and unsupported decisions. Each one is built, approved through the real approval path, run through the broker against fixture services, repeated, and ticked." />
