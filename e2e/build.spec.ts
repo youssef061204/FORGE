@@ -42,7 +42,7 @@ test("build, approve, run and revoke", async ({ page }) => {
 });
 
 test("disambiguate: FORGE asks which reading was meant, and the answer becomes an example", async ({ page }) => {
-  await forge(page, /Contacts with duplicates/, "Clean up contacts.csv and save clean-contacts.csv");
+  await forge(page, /Contacts with duplicates/, "Remove repeated contacts from contacts.csv and save clean-contacts.csv");
   await expect(page.getByText("Which did you mean?").first()).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: "This one" }).first().click();
   await expect(page.getByText("Confirmed examples")).toBeVisible({ timeout: 30_000 });
