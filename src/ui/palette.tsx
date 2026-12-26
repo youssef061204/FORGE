@@ -12,7 +12,7 @@ const PAGES: Item[] = [
   { label: "Watch a tool get built", hint: "Tour", go: "/tour" },
   { label: "Toolbox", hint: "Your approved tools", go: "/tools" },
   { label: "Assistants", hint: "Connect over MCP", go: "/assistants" },
-  { label: "Safety Lab", hint: "Fire eleven attacks", go: "/safety" },
+  { label: "Safety Lab", hint: "Fire fourteen attacks", go: "/safety" },
   { label: "Scorecard", hint: "Measured results", go: "/scorecard" },
   { label: "Activity", hint: "Receipts", go: "/activity" },
   { label: "Settings", hint: "Model and data", go: "/settings" },

@@ -76,7 +76,7 @@ describe("nothing leaves this machine", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("a full build, approval, run, revocation and all eleven attacks open only loopback sockets", async () => {
+  it("a full build, approval, run, revocation and every attack open only loopback sockets", async () => {
     const repo = new Repo(openDatabase(":memory:"));
     const bus = new Bus();
     const pool = new SandboxPool(1);

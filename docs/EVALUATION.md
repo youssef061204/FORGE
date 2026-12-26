@@ -10,6 +10,8 @@ the README's numbers are generated from those files.
 | --- | --- | --- | --- |
 | Development | 18 | frozen October 2026; **iterated on** during FORGE 2 | `evaluation/local-missions.json` |
 | Validation | 71 | written for FORGE 2, **frozen by hash before its first run**, never used for prompts, exemplars or tuning | `evaluation/validation/missions.json` (sha256 in `manifest.json`) |
+| Test set 2 | 50 | connectors end to end, frozen by hash before any connector code; baseline run, then one final run | `evaluation/test2/` |
+| **Test set 3** | 200 | frozen by hash before the synthesis work it measures; **one run before any failure was read** | `evaluation/test3/` |
 | Sealed holdout | 100 | sealed 2026-11-15 for the legacy runtime; opened once at the FORGE 2 source freeze | `evaluation/core-holdout-2026-11-12/` |
 
 The validation set covers every operation family (filter, derive, select,
@@ -185,3 +187,44 @@ Read after the run, nothing changed in response:
   installed tool from loose wording (t36, t38) is not implemented (reuse is
   exact-request only); two connection requests (t41 SMS, t44 email when no
   mail connector exists) were drafted instead of refused.
+
+## Test set 3 (200 requests)
+
+Written and frozen at `0bc639f` (sha256 in `evaluation/test3/manifest.json`),
+before the synthesis work it measures: 50 transforms, 35 calendar and time
+questions, 25 awkward text files, 30 monitors, 25 mail/calendar/API requests,
+15 that reuse an installed tool and 20 decisions. It was written by the same
+author as the code. During that work it was not run or read; development used
+2,156 generated tasks (`evaluation/dev3/`) instead.
+
+```bash
+npx tsx evaluation/test2-runner.ts --set=test3
+```
+
+<!-- test3-runs -->
+
+First run by category: transform 29/50, calendar 17/35, file 13/25, monitor
+20/30, connector 11/25, installed 11/15, decisions 20/20.
+
+Read after the first run:
+
+- **51 results passed every check and were still wrong.** This is the weakest
+  number here and the one that matters most. Drafts written by one model share
+  its habits, so they agree on the same mistake: whole days counted where hours
+  were asked for (x23), events that overlap *now* taken for today's events
+  (c18), a missing row looked for as an empty cell (x18), a pattern that keeps
+  the space before "=" (f16), a group reference printed as text (f20, k03), an
+  "unread" condition nobody asked for (k21). Agreement among drafts is weaker evidence than it looks,
+  which is why the preview shows real rows before anything can be approved.
+- **20 requests ended without a tool.** Many drafts knew what they wanted and
+  wrote it as SQL or pandas would; the recipe language refused the spelling.
+- **Three requests were routed wrongly** and never drafted (x32, m13, k07).
+- **Two crashed in FORGE's own repair code** (c10, c35), on a call without
+  arguments. A bug, counted as failures.
+
+**Erratum (test harness).** r01, r04 and r05 failed because the runner crashed
+when a mission did not attach the installed tool's own file. FORGE was never
+asked the question. They stay counted as failures in the published 121.
+
+The general causes were then fixed (D28). The rerun after that is a ceiling,
+not an estimate: the failures had been read.
