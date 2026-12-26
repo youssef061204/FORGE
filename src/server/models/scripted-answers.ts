@@ -51,7 +51,7 @@ export const SCRIPTED_ANSWERS: Answer[] = [
     recipes: [dedupe, dedupe, dedupe, dedupe, dedupe],
   },
   {
-    match: /clean up (my )?contacts/i,
+    match: /repeated contacts/i,
     intent: { title: "Clean up contacts", restatement: "Remove repeated contacts.", outputs: [{ name: "clean-contacts.csv", shape: "table of rows" }], needs: ["file.read", "file.write"], feasible: true, missing: "" },
     recipes: [dedupe, dedupeLiteral, dedupe, dedupeLiteral, dedupeLiteral],
   },
