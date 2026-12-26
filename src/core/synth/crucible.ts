@@ -113,6 +113,15 @@ export type CrucibleResult = {
 
 const clock = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
+const clip = (s: string, max: number) => (s.length <= max ? s : s.slice(0, max + 1).replace(/[\s,;:]+\S*$/, ""));
+
+/** A tool's name. One word ("needs", "email.send", a file name) is the model echoing its form, so the request names the tool instead. */
+export function toolTitle(proposed: unknown, request: string): string {
+  const title = typeof proposed === "string" ? proposed.trim().replace(/\.$/, "") : "";
+  if (/\s/.test(title)) return clip(title, 60);
+  return clip(request.trim().split(/[.!?](?:\s|$)/)[0], 60) || "Tool";
+}
+
 export function slotName(fileName: string, taken: Set<string>): string {
   let base = fileName.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
   if (!/^[A-Za-z]/.test(base)) base = "file_" + base;
@@ -233,7 +242,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
 
   // ---- intent ------------------------------------------------------------
   const intentStarted = clock();
-  let intent = { title: request.split(/[.!?]/)[0].slice(0, 48), restatement: request, outputs: [] as string[], needs: [] as CapabilityId[], feasible: true, missing: "", question: "" };
+  let intent = { title: toolTitle(undefined, request), restatement: request, outputs: [] as string[], needs: [] as CapabilityId[], feasible: true, missing: "", question: "" };
   const intentShapes: Record<string, OutputShape> = {};
   try {
     modelCalls++;
@@ -255,7 +264,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
       if (o && typeof o === "object" && typeof (o as { name?: unknown }).name === "string" && OUTPUT_SHAPES.includes((o as { shape: OutputShape }).shape))
         intentShapes[(o as { name: string }).name.toLowerCase()] = (o as { shape: OutputShape }).shape;
     intent = {
-      title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim().slice(0, 60) : intent.title,
+      title: toolTitle(parsed.title, request),
       restatement: typeof parsed.restatement === "string" && parsed.restatement.trim() ? parsed.restatement.trim().slice(0, 300) : request,
       outputs: Array.isArray(parsed.outputs) ? parsed.outputs.map((o) => (typeof o === "string" ? o : (o as { name?: string })?.name)).filter((o): o is string => typeof o === "string").slice(0, 8) : [],
       needs: Array.isArray(parsed.needs) ? (parsed.needs.filter((n) => typeof n === "string") as CapabilityId[]) : [],

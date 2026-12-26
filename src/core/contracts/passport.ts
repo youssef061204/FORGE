@@ -27,7 +27,7 @@ export const DEFAULT_OUTPUT_BYTES = 10 * 1024 * 1024;
 
 function grantText(g: Grant): string {
   if (g.kind === "read") {
-    if (g.scope === "connector") return `Read ${g.label ?? g.op} (${g.permission}), and nothing else from that service`;
+    if (g.scope === "connector") return `Read ${(g.label ?? g.op ?? "").replace(/^(?:List|Read|Get) /, "")} (${g.permission}), and nothing else from that service`;
     if (g.scope === "exact-file") return `Read ${g.file ?? g.slot}, and only that file`;
     if (g.scope === "watched-folder") return `Read new files that appear in ${g.folder ?? "the watched folder"}`;
     return `Read the ${g.slot} file you hand it each time it runs`;

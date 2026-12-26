@@ -17,31 +17,31 @@ const settle = (ms) => page.waitForTimeout(ms);
 await page.goto(`${base}/`, { waitUntil: "networkidle" });
 await settle(2500);
 await still("home");
-// A recorded live build: drafts, checks, agreement, proposed notifications.
-await page.goto(`${base}/forge/tape-inbox-2`, { waitUntil: "networkidle" });
-await page.waitForFunction(() => /approve|passport|permission/i.test(document.body.innerText), null, { timeout: 90000 }).catch(() => undefined);
-await settle(6000);
-await still("build");
+/** Plays one recorded build to its end, with a still of each stage worth showing. */
+async function build(tape, names) {
+  await page.goto(`${base}/forge/tape-${tape}`, { waitUntil: "networkidle" });
+  await page.getByText("Provisional: the first draft to pass").waitFor({ timeout: 60000 }).catch(() => undefined);
+  await settle(1500);
+  await page.getByText("Under the hood").scrollIntoViewIfNeeded();
+  await settle(2500);
+  await still(names.preview);
+  await page.getByText("PERMISSION PASSPORT", { exact: false }).first().waitFor({ timeout: 90000 });
+  await settle(1000);
+  await page.getByText("Limits:", { exact: false }).first().scrollIntoViewIfNeeded();
+  await settle(3500);
+  await still(names.passport);
+}
+await build(process.env.TAPE ?? "inbox-2", { preview: "preview", passport: "passport" });
+await page.goto(`${base}/safety`, { waitUntil: "networkidle" });
+await settle(1500);
+await page.getByRole("button", { name: /all (fourteen|eleven)/i }).click();
+await settle(9000);
+await still("safety");
+await page.goto(`${base}/scorecard`, { waitUntil: "networkidle" });
+await settle(3000);
+await still("scorecard");
 await page.mouse.wheel(0, 700);
 await settle(2500);
-await still("preview");
-await page.mouse.wheel(0, 900);
-await settle(2500);
-await still("passport");
-// A file build too, with lineage.
-await page.goto(`${base}/forge/tape-orders-2`, { waitUntil: "networkidle" });
-await page.waitForFunction(() => /approve|passport|permission/i.test(document.body.innerText), null, { timeout: 90000 }).catch(() => undefined);
-await settle(5000);
-await page.mouse.wheel(0, 600);
-await settle(2000);
-await still("lineage");
-for (const [path, name] of [["/connectors", "connectors"], ["/safety", "safety"], ["/scorecard", "scorecard"]]) {
-  await page.goto(`${base}${path}`, { waitUntil: "networkidle" });
-  await settle(2500);
-  await still(name);
-  await page.mouse.wheel(0, 500);
-  await settle(1500);
-}
 await context.close();
 await browser.close();
 const webm = readdirSync(out).find((f) => f.endsWith(".webm") && f !== "demo.webm");
