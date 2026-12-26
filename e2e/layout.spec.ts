@@ -14,4 +14,8 @@ test("a finished build fits the screen", async ({ page }) => {
   await page.getByRole("button", { name: "Skip to end" }).click();
   await expect(page.getByText("Permission passport")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  // An explanation opened from the page must be readable in full.
+  await page.getByRole("button", { name: "Permission passport" }).focus();
+  const tip = page.getByRole("tooltip").filter({ hasText: "Exactly what an approved tool" });
+  await expect(tip).toBeInViewport({ ratio: 1 });
 });

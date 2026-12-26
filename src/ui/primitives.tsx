@@ -115,7 +115,7 @@ export function Term({ children, term }: { children: ReactNode; term: keyof type
         role="tooltip"
         id={id}
         className={cx(
-          "pointer-events-none absolute left-1/2 top-full z-50 mt-2 w-64 -translate-x-1/2 rounded-lg border border-line-strong bg-ash p-3 text-left text-[13px] leading-snug text-paper shadow-xl transition-opacity duration-150",
+          "pointer-events-none fixed inset-x-4 bottom-4 z-50 rounded-lg sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-full sm:mt-2 sm:w-64 sm:-translate-x-1/2 border border-line-strong bg-ash p-3 text-left text-[13px] leading-snug text-paper shadow-xl transition-opacity duration-150",
           open ? "opacity-100" : "opacity-0",
         )}
       >
