@@ -397,7 +397,12 @@ function oneRowPer(recipe: Recipe, request: string, first: Table | undefined): S
 function namedOrder(recipe: Recipe, request: string, tables: Record<string, Table>): Step[] | undefined {
   const said = /\bin ([\w -]{2,40}?) order\b/i.exec(request)?.[1].toLowerCase().replace(/^(?:the|their|its) /, "").replace(/[ -]+/g, "_");
   if (!said || recipe.steps.some((s) => s.op === "sort" || s.op === "limit")) return undefined;
-  const column = columnsBefore(recipe, tables).final.find((c) => c.toLowerCase() === said);
+  const { before, final } = columnsBefore(recipe, tables);
+  const column = final.find((c) => c.toLowerCase() === said);
+  // The group was left out of the last step, though the file lists it.
+  const last = recipe.steps.at(-1), out = recipe.outputs.find((o) => o.kind === "file");
+  const group = before.at(-1)?.find((c) => c.toLowerCase() === said);
+  if (!column && group && last?.op === "summarize" && !last.by?.length && out?.kind === "file" && out.columns?.includes(group)) return [...recipe.steps.slice(0, -1), { ...last, by: [group] }, { op: "sort", by: [printName(group)] }];
   return column ? [...recipe.steps, { op: "sort", by: [printName(column)] }] : undefined;
 }
 
