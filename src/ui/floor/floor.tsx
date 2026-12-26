@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { BuildView } from "@/core/events/reducer";
 import { STAGES } from "@/core/events/reducer";
 import type { BuildEvent, Example } from "@/core/events/types";
-import { Eyebrow, ProvenanceBadge, StageLine, cx } from "../primitives";
+import { Eyebrow, ProvenanceBadge, StageLine } from "../primitives";
 import { Failure, Hood, Installed, Passport } from "./approve";
 import { Lanes } from "./lanes";
 import { Ambiguity, Preview } from "./preview";
