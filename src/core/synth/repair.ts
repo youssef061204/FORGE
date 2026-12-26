@@ -385,7 +385,7 @@ export function repairDraft(input: Recipe, ctx: RepairContext): Repaired {
 
   // Order and cuts nobody asked for.
   const orderMatters = (i: number) => recipe.steps.slice(i + 1).some((s) => s.op === "limit" || s.op === "dedupe" || (s.op === "summarize" && Object.values(s.set).some((x) => /\b(first|last|list)\s*\(/.test(x))));
-  if (!ctx.intent.limited && !/\d/.test(ctx.request)) note(only((s) => s.op !== "limit"), "dropped a row limit the request doesn't mention");
+  if (!ctx.intent.limited) note(only((s) => s.op !== "limit" || new RegExp(`(?<![\\d.-])${s.n}(?![\\d.-])`).test(ctx.request)), "dropped a row limit the request doesn't mention");
   if (!ctx.intent.ordered) note(only((s, i) => s.op !== "sort" || orderMatters(i)), "kept the original row order; the request doesn't ask for sorting");
 
   // Once per item.
