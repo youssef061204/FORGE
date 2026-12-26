@@ -74,7 +74,8 @@ function contacts() {
   for (const p of people) {
     const [first, last] = p.split(" ");
     const email = `${first.toLowerCase().replace("á", "a")}.${last.toLowerCase()}@example.test`;
-    const phone = r() < 0.2 ? "" : `555-01${pad(Math.floor(r() * 99))}`;
+    // Two people always lack a number, so "who has no phone?" has an answer.
+    const phone = r() < 0.2 || p === "Sara Haddad" || p === "Ivo Petrov" ? "" : `555-01${pad(Math.floor(r() * 99))}`;
     const company = pick(r, companies);
     rows.push([p, email, phone, company]);
     if (r() < 0.45) rows.push([r() < 0.5 ? p.toUpperCase() : first, ` ${email.toUpperCase()} `, phone, company]);

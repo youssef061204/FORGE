@@ -123,7 +123,7 @@ export function ConnectorsPage({ showcase }: { showcase: boolean }) {
             <Field label="JSON source URL" value={draft.http?.[0]?.url ?? ""} placeholder="https://status.example.com/api/incidents.json" onChange={(v) => set("http", v ? [{ id: "source", name: "JSON source", url: v }] : undefined)} />
           </div>
           <div className="grid gap-3 border-t border-line pt-4">
-            <p className="text-[13.5px] text-dim">
+            <p className="text-[13.5px] text-dim [overflow-wrap:anywhere]">
               Gmail and Google Calendar use <span className="text-paper">your own</span> Google Cloud OAuth client (type &quot;Desktop app&quot;, redirect <code className="font-mono">http://127.0.0.1:3110/api/connectors/google</code>). FORGE ships no credentials and stores the token only in its local database.
             </p>
             <div className="grid gap-4 md:grid-cols-2">
