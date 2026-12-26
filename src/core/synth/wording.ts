@@ -379,6 +379,28 @@ function timeOrder(recipe: Recipe, request: string, tables: Record<string, Table
   return at < 0 ? [...recipe.steps, sort] : [...recipe.steps.slice(0, at), sort, ...recipe.steps.slice(at)];
 }
 
+/** "one row per person": the repeats go, matching emails without regard to case or spaces. */
+function oneRowPer(recipe: Recipe, request: string, first: Table | undefined): Step[] | undefined {
+  const thing = /\bone (?:row|line|entry) (?:per|for (?:each|every)) (\w+)/i.exec(request)?.[1].toLowerCase();
+  if (!thing || !first || recipe.steps.some((s) => s.from || s.as || !["filter", "derive", "select", "sort", "rename"].includes(s.op))) return undefined;
+  const named = first.columns.find((c) => c.toLowerCase() === thing);
+  const person = /^(?:person|people|contact|customer|user|member|guest|client)s?$/.test(thing) ? first.columns.find((c) => /^e-?mail(?:_address)?$/i.test(c)) : undefined;
+  const key = named ?? person;
+  const at = recipe.steps.findIndex((s) => s.op === "select" || s.op === "rename" || (s.op === "derive" && !!key && key in s.set));
+  if (!key) return undefined;
+  const steps: Step[] = [{ op: "derive", set: { [key]: `lower(trim(${printName(key)}))` } }, { op: "dedupe", by: [key], keep: "first" }];
+  const add = named && !/e-?mail/i.test(key) ? steps.slice(1) : steps;
+  return at < 0 ? [...recipe.steps, ...add] : [...recipe.steps.slice(0, at), ...add, ...recipe.steps.slice(at)];
+}
+
+/** "in age group order" sorts by that column when nothing else does. */
+function namedOrder(recipe: Recipe, request: string, tables: Record<string, Table>): Step[] | undefined {
+  const said = /\bin ([\w -]{2,40}?) order\b/i.exec(request)?.[1].toLowerCase().replace(/^(?:the|their|its) /, "").replace(/[ -]+/g, "_");
+  if (!said || recipe.steps.some((s) => s.op === "sort" || s.op === "limit")) return undefined;
+  const column = columnsBefore(recipe, tables).final.find((c) => c.toLowerCase() === said);
+  return column ? [...recipe.steps, { op: "sort", by: [printName(column)] }] : undefined;
+}
+
 /** "map every screen to its total" and "an object of label to number" are keys and values. */
 function keyToValue(recipe: Recipe, request: string, tables: Record<string, Table>): Recipe | undefined {
   if (!/\bdatafile,?\s+(?:(?:as|with|holding)\s+)?(?:an? )?(?!list|table|file|one|the\b)\w+ to (?!the\b|a\b|an\b|my\b|me\b)\w+|\bmap(?:s|ping)?\s+(?:every|each|of|from)?\s*(?:the\s+)?\w+\s+to\b|\bobject (?:of|from|mapping) \w+ to\b/i.test(request)) return undefined;
@@ -512,6 +534,8 @@ export function repairByWording(input: Recipe, ctx: { request: string; intent: T
   })), "lists every overlapping event once");
 
   note(steps(timeOrder(recipe, request, tables)), "put the rows in time order, as asked");
+  note(steps(oneRowPer(recipe, request, first)), "kept one row for each, as asked");
+  note(steps(namedOrder(recipe, request, tables)), "put the rows in the order the request names");
   note(keyToValue(recipe, request, tables), "wrote keys and values, as asked");
   note(writtenObject(recipe, ctx.request, tables), "wrote one object with the fields the request spells out");
   note(listShape(recipe, request, tables), "wrote the kind of list the request asks for");

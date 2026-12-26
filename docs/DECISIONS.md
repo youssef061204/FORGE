@@ -187,10 +187,13 @@ done after the published run, so it can't be credited to that score.
 `99e1652` before any failure was read. Later runs on it appear beside that
 number, labelled, and never replace it.
 
-**D30. The samples are checked, not just recorded.** All 27 sample builds on
-the new version reached review, and reading them showed four with a wrong
-result: a search that missed "URGENT", a date applied to only one of two
-choices, a path that swallowed half the message, and INFO lines in a list of
-warnings. Each cause was general and is now a repair. A fifth sample had no
-right answer to show, because everyone in its data had a phone number. All
-samples were then recorded again, once, on the same version.
+**D30. The samples are checked, not just recorded.** The 27 sample builds on
+the new version all reached review, but comparing them with separately computed
+answers showed several wrong results: a search that missed "URGENT", a date
+applied to only one of two choices, a path that swallowed half the message,
+INFO lines in a list of warnings, two rows for one person, and a missing sort.
+Each cause was general and is now a repair. One sample had no answer to show,
+because everyone in its data had a phone number, so two people lost theirs.
+After each round of repairs every sample was recorded again on that version,
+three rounds in all, so the samples show FORGE on requests it was tuned on.
+The test sets, not the samples, measure how often it is right.

@@ -152,4 +152,12 @@ describe("everyday requests the samples got wrong", () => {
     const r = build([{ op: "match", column: "line", pattern: "INFO (?<path>.*) 200$" }, { op: "select", columns: ["path"] }]);
     expect(after("", r, { t: log })).toEqual(["path", "GET /cart"]);
   });
+  it("reads a one-word pattern as a search", () => {
+    for (const pattern of ["urgent", ".*urgent.*"]) expect(after("emails with urgent in the subject", build([{ op: "match", column: "subject", pattern }, { op: "select", columns: ["id"] }]), { t: mail })).toEqual(["id", "1", "2", "3"]);
+  });
+  it("keeps one row per person and the order the request names", () => {
+    const people = table([{ name: "Bo", email: "bo@a.test", age_group: "35-44" }, { name: "BO", email: " BO@A.TEST ", age_group: "35-44" }, { name: "Li", email: "li@a.test", age_group: "18-24" }]);
+    expect(after("name and email, one row per person", build([{ op: "select", columns: ["name", "email"] }]), { t: people }, true)).toEqual(["name,email", "Bo,bo@a.test", "Li,li@a.test"]);
+    expect(after("how many per group, in age group order", build([{ op: "summarize", by: ["age_group"], set: { n: "count()" } }]), { t: people }, true)).toEqual(["age_group,n", "18-24,1", "35-44,2"]);
+  });
 });

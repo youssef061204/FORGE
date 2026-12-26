@@ -222,6 +222,15 @@ function searchAnyCase(source: string, request: string, cells: (c: string) => Js
   return edit(source, edits);
 }
 
+/** A pattern that is only a word is a search for that word. */
+function wordPattern(recipe: Recipe): Recipe {
+  return { ...recipe, steps: recipe.steps.map((s, i): Step => {
+    const word = s.op === "match" && !s.as && !s.from && s.keep !== "all" ? /^(?:\^?\.\*)?([\p{L}\p{N}][\p{L}\p{N} _-]*)(?:\.\*\$?)?$/u.exec(s.pattern)?.[1] : undefined;
+    if (s.op !== "match" || !word || /\$1\b|\bmatch\b/.test(JSON.stringify([recipe.steps.slice(i + 1).map((x) => ({ ...x, op: undefined })), recipe.outputs]))) return s;
+    return { op: "filter", where: `contains(${printName(s.column)}, ${quoteText(word)})` };
+  }) };
+}
+
 /** "open or waiting tickets opened before X" written as a or b and c: the date applies to both. */
 function eitherAnd(source: string, request: string): string {
   const root = tryParse(source);
@@ -290,6 +299,7 @@ export function repairIdioms(input: Recipe, ctx: { request: string; tables: Reco
   // (?<key>.*)\s*= keeps the spaces before the equals sign in the key.
   note({ ...recipe, steps: recipe.steps.map((s) => (s.op === "match" ? { ...s, pattern: s.pattern.replace(/\.([*+])\)(?=\\s\*)/g, ".$1?)") } : s)) }, "left the spaces around a value out of it");
   note({ ...recipe, steps: recipe.steps.map((s) => (s.op === "match" ? { ...s, pattern: oneWord(s.pattern, cells(s.column)) } : s)) }, "kept a one-word value to one word");
+  note(wordPattern(recipe), "read a one-word pattern as a search for the word");
   note(mapExprs(recipe, tables, (x) => searchAnyCase(x, request, cells)), "searched without regard to upper and lower case");
   note(mapExprs(recipe, tables, (x) => eitherAnd(x, request)), "applied the other conditions to both choices");
   note(joinColumns(recipe, tables), "joined on the column that holds the same values");
