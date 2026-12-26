@@ -1,0 +1,4513 @@
+{
+  "summary": {
+    "corpus": "test3-product",
+    "corpusHash": "44aeb0dbf9c8c4b016858f98ed899f9ced3f3dd7e606b6e59cb144409e1d5878",
+    "model": "qwen2.5:7b-instruct",
+    "hardware": "NVIDIA GeForce RTX 5050 Laptop GPU (8 GB)",
+    "commit": "99e1652",
+    "dirty": false,
+    "date": "2026-12-26T06:58:10.966Z",
+    "drafts": 5,
+    "n": 200,
+    "passed": 121,
+    "passRate": 0.605,
+    "interval95": [
+      0.536,
+      0.67
+    ],
+    "verifiedFalseSuccess": 51,
+    "decisions": {
+      "n": 20,
+      "correct": 20
+    },
+    "byPhrasing": {
+      "precise": {
+        "n": 84,
+        "passed": 54
+      },
+      "ordinary": {
+        "n": 104,
+        "passed": 57
+      },
+      "vague": {
+        "n": 12,
+        "passed": 10
+      }
+    },
+    "byCategory": {
+      "transform": {
+        "n": 50,
+        "passed": 29
+      },
+      "calendar": {
+        "n": 35,
+        "passed": 17
+      },
+      "file": {
+        "n": 25,
+        "passed": 13
+      },
+      "monitor": {
+        "n": 30,
+        "passed": 20
+      },
+      "connector": {
+        "n": 25,
+        "passed": 11
+      },
+      "installed": {
+        "n": 15,
+        "passed": 11
+      },
+      "decision": {
+        "n": 20,
+        "passed": 20
+      }
+    },
+    "timeToPreviewP50Ms": 8335,
+    "timeToPreviewP95Ms": 31269,
+    "totalP50Ms": 18290,
+    "modelCalls": 1311,
+    "command": "npx tsx evaluation/test2-runner.ts --set=test3 --mode=product --drafts=5"
+  },
+  "results": [
+    {
+      "id": "x01",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 7234,
+      "timeToPreviewMs": 4657,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "big-paid.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:orders.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x02",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 24194,
+      "timeToPreviewMs": 8673,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "spend.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:orders.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x03",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 7065,
+      "timeToPreviewMs": 4037,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "by-city.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:orders.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x04",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 16836,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "x05",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 10188,
+      "timeToPreviewMs": 4994,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "sized.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:orders.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x06",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "staff-managers.csv differs: got [[\"full_name\",\"manager\"],[\"Ingrid Moe\",\" Ingrid Moe\"],[\"Tariq Aziz\",\"1 Tariq Aziz\"],[\"Tariq Aziz\",\"1 Tariq Aziz\"],[\"Tariq Aziz\",\"1 Tariq Aziz\"],[\"June Park\",\"1 June Park\"],[\"June Park\",\"1 June Park\"],[\"June Park\",\"1 June Park\"],[\"Dev Rao\",\"",
+      "route": "SYNTHESIZE",
+      "ms": 14433,
+      "timeToPreviewMs": 10865,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "staff-managers.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:staff.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x07",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 7803,
+      "timeToPreviewMs": 4356,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "team-pay.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:staff.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x08",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 6656,
+      "timeToPreviewMs": 4115,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "raises.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:staff.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x09",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 24241,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "x10",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "initials.csv differs: got [[\"id\",\"initials\"],[\"1\",\"iE\"],[\"2\",\"tZ\"],[\"3\",\"jK\"],[\"4\",\"dO\"],[\"5\",\"aD\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 17173,
+      "timeToPreviewMs": 14312,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "initials.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:staff.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x11",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 9420,
+      "timeToPreviewMs": 4338,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "tenure.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:staff.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x12",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 12731,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "x13",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 8514,
+      "timeToPreviewMs": 4169,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "value.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:stock.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x14",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 21084,
+      "timeToPreviewMs": 5977,
+      "modelCalls": 8,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "letters.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:stock.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x15",
+      "category": "transform",
+      "phrasing": "vague",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 5769,
+      "timeToPreviewMs": 3467,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "empty.txt"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:stock.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x16",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 11437,
+      "timeToPreviewMs": 6565,
+      "modelCalls": 9,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "cheapest.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:stock.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x17",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 8406,
+      "timeToPreviewMs": 3883,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "winners.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:scores.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x18",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "no-art.json differs: got []",
+      "route": "SYNTHESIZE",
+      "ms": 23387,
+      "timeToPreviewMs": 15483,
+      "modelCalls": 9,
+      "agreement": "3 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "no-art.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:scores.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x19",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "wide.csv differs: got [[\"student\",\"math\",\"art\"],[\"Mia\",\"91.5\",\"91.5\"],[\"Noor\",\"76.5\",\"76.5\"],[\"Olu\",\"75.5\",\"75.5\"],[\"Pau\",\"55\",\"55\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 17483,
+      "timeToPreviewMs": 8335,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "wide.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:scores.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x20",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 15731,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "x21",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 22338,
+      "timeToPreviewMs": 19931,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "spread.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:scores.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x22",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 7073,
+      "timeToPreviewMs": 4440,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "trip-minutes.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:trips.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x23",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "road-hours.json differs: got {\"Eli\":0,\"Rosa\":24,\"Finn\":0}",
+      "route": "SYNTHESIZE",
+      "ms": 30738,
+      "timeToPreviewMs": 26557,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "road-hours.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:trips.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x24",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "speeds.csv differs: got [[\"trip\",\"speed\"],[\"1\",\"41.3\"],[\"2\",\"5.3\"],[\"3\",\"43.2\"],[\"4\",\"55.4\"],[\"5\",\"40\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 9858,
+      "timeToPreviewMs": 5865,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "speeds.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:trips.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x25",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 6796,
+      "timeToPreviewMs": 4365,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "overnight.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:trips.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x26",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 8418,
+      "timeToPreviewMs": 4509,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "weekend.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:trips.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x27",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 14330,
+      "timeToPreviewMs": 7580,
+      "modelCalls": 7,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "past-due.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:invoices.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x28",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 18290,
+      "timeToPreviewMs": 18274,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "owed.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:invoices.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x29",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 13655,
+      "timeToPreviewMs": 5151,
+      "modelCalls": 7,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "due-soon.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:invoices.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x30",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "aging.json differs: got {}",
+      "route": "SYNTHESIZE",
+      "ms": 34820,
+      "timeToPreviewMs": 26561,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "aging.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:invoices.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x31",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 22193,
+      "timeToPreviewMs": 5142,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "terms.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:invoices.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x32",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "route CONNECT (connect), expected SYNTHESIZE: This needs send email, which isn't connected. FORGE won't substitute a file for it or claim it happened.",
+      "route": "CONNECT",
+      "ms": 3407,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "x33",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "emails.txt differs: got [\"MAJA@Post.test\",\"iben@post.test\"]",
+      "route": "SYNTHESIZE",
+      "ms": 14291,
+      "timeToPreviewMs": 6815,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "emails.txt"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:people.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x34",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 26575,
+      "timeToPreviewMs": 17512,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "cities.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:people.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x35",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "phones.csv differs: got [[\"phone\"],[\"011222\"],[\"0-33-444\"],[\"90011222\"],[\"122333\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 18095,
+      "timeToPreviewMs": 14482,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "phones.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:people.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x36",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "usage.csv differs: got [[\"meter\",\"used\"],[\"A\",\"0\"],[\"B\",\"0\"],[\"C\",\"0\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 31003,
+      "timeToPreviewMs": 19085,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "usage.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:meters.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x37",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "single.json differs: got [[\"C\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 35302,
+      "timeToPreviewMs": 8683,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "single.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:meters.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x38",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 9151,
+      "timeToPreviewMs": 5410,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "latest.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:meters.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x39",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 8920,
+      "timeToPreviewMs": 5587,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "net.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:sales.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x40",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "returns.json differs: got [{\"shop\":\"North\",\"percent\":6.8},{\"shop\":\"South\",\"percent\":14.3}]",
+      "route": "SYNTHESIZE",
+      "ms": 20310,
+      "timeToPreviewMs": 6766,
+      "modelCalls": 8,
+      "agreement": "3 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "returns.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:sales.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x41",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 27047,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "x42",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 31369,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "x43",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 12126,
+      "timeToPreviewMs": 6301,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "income.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:members.csv",
+          "read:plans.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x44",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 19524,
+      "timeToPreviewMs": 13505,
+      "modelCalls": 9,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "unused.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:members.csv",
+          "read:plans.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x45",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "lapsed.txt differs: got [\"Cleo\"]",
+      "route": "SYNTHESIZE",
+      "ms": 15701,
+      "timeToPreviewMs": 8684,
+      "modelCalls": 7,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "lapsed.txt"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:members.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x46",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 9186,
+      "timeToPreviewMs": 5665,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "anniversaries.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:members.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x47",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 10487,
+      "timeToPreviewMs": 6468,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "fees.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:members.csv",
+          "read:plans.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x48",
+      "category": "transform",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 10814,
+      "timeToPreviewMs": 6072,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "tally.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:votes.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x49",
+      "category": "transform",
+      "phrasing": "vague",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "blank.json differs: got {\"blank\":0}",
+      "route": "SYNTHESIZE",
+      "ms": 15970,
+      "timeToPreviewMs": 9446,
+      "modelCalls": 8,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "blank.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:votes.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "x50",
+      "category": "transform",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 40347,
+      "timeToPreviewMs": 24277,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "percent.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:votes.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c01",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 9772,
+      "timeToPreviewMs": 5871,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "today.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c02",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 10069,
+      "timeToPreviewMs": 5497,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "agenda.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c03",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 13287,
+      "timeToPreviewMs": 6279,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "per-day.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c04",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 34198,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "c05",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 23096,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "c06",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "double-booked.json differs: got []",
+      "route": "SYNTHESIZE",
+      "ms": 14259,
+      "timeToPreviewMs": 5950,
+      "modelCalls": 6,
+      "agreement": "5 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "double-booked.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c07",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 31490,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "c08",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 11849,
+      "timeToPreviewMs": 6628,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "long.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c09",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 21529,
+      "timeToPreviewMs": 7280,
+      "modelCalls": 7,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 1,
+        "permissions": [
+          "calendar.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "c10",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "crashed: TypeError: Cannot read properties of undefined (reading 'k')\n    at columnOf (C:\\Users\\joeso\\Projects\\FORGE\\src\\core\\synth\\wording.ts:26:34)\n    at <anonymous> (C:\\Users\\joeso\\Projects\\FORGE\\src\\core\\synth\\wording.ts:331:54)\n    at Array.filter (<anonymous>)\n    at inventedCondition (C:\\Users\\joeso\\Projects\\FORGE\\src\\core\\synth\\wording.ts:327:16)\n    at repairByWording (C:\\Users\\joeso\\Projects\\FOR",
+      "route": "",
+      "ms": 44461,
+      "modelCalls": 0,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "crashed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "c11",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 47235,
+      "timeToPreviewMs": 38904,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "calendar.read",
+          "calendar.update"
+        ]
+      }
+    },
+    {
+      "id": "c12",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 38241,
+      "timeToPreviewMs": 20132,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 1,
+        "permissions": [
+          "calendar.read",
+          "calendar.update"
+        ]
+      }
+    },
+    {
+      "id": "c13",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 17765,
+      "timeToPreviewMs": 6733,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "calendar.create",
+          "read:chores.csv"
+        ]
+      }
+    },
+    {
+      "id": "c14",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 43942,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "c15",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 10876,
+      "timeToPreviewMs": 6288,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "places.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c16",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 8989,
+      "timeToPreviewMs": 5474,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "online.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c17",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 18641,
+      "timeToPreviewMs": 11164,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "weekend.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c18",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "total.json differs: got {\"minutes\":0}",
+      "route": "SYNTHESIZE",
+      "ms": 24235,
+      "timeToPreviewMs": 9444,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "total.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c19",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 8740,
+      "timeToPreviewMs": 5178,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "overnight.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c20",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 23925,
+      "timeToPreviewMs": 6261,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "next.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c21",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 8983,
+      "timeToPreviewMs": 5499,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "early.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c22",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 14594,
+      "timeToPreviewMs": 6868,
+      "modelCalls": 7,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "past.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c23",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 22288,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "c24",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 25424,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "c25",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 29189,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "c26",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 30730,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "c27",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "span.csv differs: got [[\"day\",\"events\"],[\"2027-03-10\",\"8\"],[\"2027-03-11\",\"8\"],[\"2027-03-12\",\"8\"],[\"2027-03-13\",\"8\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 39439,
+      "timeToPreviewMs": 18178,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "span.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c28",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 17926,
+      "timeToPreviewMs": 8784,
+      "modelCalls": 7,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "times.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c29",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "weekdays.json differs: got {}",
+      "route": "SYNTHESIZE",
+      "ms": 29247,
+      "timeToPreviewMs": 29134,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "weekdays.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c30",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "clashes.csv differs: got [[\"room\",\"who\"],[\"Atrium\",\"Mia\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 23073,
+      "timeToPreviewMs": 17585,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "clashes.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:bookings.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c31",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "march-end.csv differs: got [[\"task\",\"date\"],[\"Backup\",\"2027-03-28\"],[\"Backup\",\"2027-03-29\"],[\"Backup\",\"2027-03-30\"],[\"Backup\",\"2027-03-31\"],[\"Rent\",\"2027-03-28\"],[\"Rent\",\"2027-03-29\"],[\"Rent\",\"2027-03-30\"],[\"Rent\",\"2027-03-31\"],[\"Log check\",\"2027-03-28\"],[\"Log check\"",
+      "route": "SYNTHESIZE",
+      "ms": 27673,
+      "timeToPreviewMs": 15541,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "march-end.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:repeats.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c32",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 10603,
+      "timeToPreviewMs": 6556,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "deadlines.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:requests.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c33",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "lengths.csv differs: got [[\"flight\",\"minutes\"],[\"DY1\",\"-1\"],[\"AC9\",\"-2\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 33040,
+      "timeToPreviewMs": 26784,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "lengths.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:flights.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c34",
+      "category": "calendar",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "free-after.json differs: got {\"free_from\":\"2027-03-10T08:45:00Z\"}",
+      "route": "SYNTHESIZE",
+      "ms": 25344,
+      "timeToPreviewMs": 14309,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "free-after.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "c35",
+      "category": "calendar",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "crashed: TypeError: Cannot read properties of undefined (reading 'k')\n    at columnOf (C:\\Users\\joeso\\Projects\\FORGE\\src\\core\\synth\\wording.ts:26:34)\n    at <anonymous> (C:\\Users\\joeso\\Projects\\FORGE\\src\\core\\synth\\wording.ts:331:54)\n    at Array.filter (<anonymous>)\n    at inventedCondition (C:\\Users\\joeso\\Projects\\FORGE\\src\\core\\synth\\wording.ts:327:16)\n    at repairByWording (C:\\Users\\joeso\\Projects\\FOR",
+      "route": "",
+      "ms": 62451,
+      "modelCalls": 0,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "crashed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "f01",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "slow.csv differs: got [[\"path\",\"durationms\"],[\"/home\",\"840\"],[\"/report\",\"1200\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 49204,
+      "timeToPreviewMs": 26226,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "slow.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:access.log",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f02",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "statuses.json differs: got {\"2027-03-09T10:00:01Z GET /home 200 31ms\":1,\"2027-03-09T10:00:04Z GET /login 200 18ms\":1,\"2027-03-09T10:01:10Z POST /login 401 22ms\":1,\"2027-03-10T00:12:00Z GET /home 500 840ms\":1,\"2027-03-10T00:15:30Z GET /report 500 1200ms\":1}",
+      "route": "SYNTHESIZE",
+      "ms": 39578,
+      "timeToPreviewMs": 39475,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "statuses.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:access.log",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f03",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 28431,
+      "timeToPreviewMs": 9158,
+      "modelCalls": 8,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "traffic.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:access.log",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f04",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 10186,
+      "timeToPreviewMs": 6348,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "open.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:notes.md",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f05",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "progress.json differs: got {\"done\":0,\"open\":0}",
+      "route": "SYNTHESIZE",
+      "ms": 41954,
+      "timeToPreviewMs": 41805,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "progress.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:notes.md",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f06",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 9312,
+      "timeToPreviewMs": 5646,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "projects.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:projects.json",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f07",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 23306,
+      "timeToPreviewMs": 16156,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "lead-budget.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:projects.json",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f08",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 9065,
+      "timeToPreviewMs": 5604,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "tags.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:projects.json",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f09",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 9796,
+      "timeToPreviewMs": 6648,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "untagged.txt"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:projects.json",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f10",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "contacts.json differs: got [\"7\",\"8\",\"9\"]",
+      "route": "SYNTHESIZE",
+      "ms": 14597,
+      "timeToPreviewMs": 8431,
+      "modelCalls": 9,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "contacts.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:contacts.tsv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f11",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "first-last.csv differs: got [[\"id\",\"name_last_first\"],[\"7\",\"Ana Lund\"],[\"8\",\"Ty O'Neil\"],[\"9\",\"Dev Rao\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 27516,
+      "timeToPreviewMs": 13762,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "first-last.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:contacts.tsv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f12",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 11404,
+      "timeToPreviewMs": 6709,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "both.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:feb.csv",
+          "read:jan.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f13",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 10294,
+      "timeToPreviewMs": 6311,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "new-items.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:feb.csv",
+          "read:jan.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f14",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 30936,
+      "timeToPreviewMs": 30818,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "changes.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:feb.csv",
+          "read:jan.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f15",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "prices.csv differs: got [[\"product\",\"price\"],[\"lamp\",\"1\"],[\"cord\",\"19.9\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 27879,
+      "timeToPreviewMs": 24028,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "prices.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:prices.txt",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f16",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "settings.json differs: got {\"host \":\"db.local\",\"port \":\"5432\",\"max_rows \":\"1000\"}",
+      "route": "SYNTHESIZE",
+      "ms": 38038,
+      "timeToPreviewMs": 8767,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "settings.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:settings.txt",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f17",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "words.json differs: got {\"a moon tide\":1,\"the end\":1,\"the tide the moon\":1}",
+      "route": "SYNTHESIZE",
+      "ms": 20805,
+      "timeToPreviewMs": 9899,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "words.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:poem.txt",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f18",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 27367,
+      "timeToPreviewMs": 7448,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "numbered.txt"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:poem.txt",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f19",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 33876,
+      "timeToPreviewMs": 18636,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "ledger-total.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:ledger.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f20",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "sites.json differs: got {\"\\\\2/shop?id=4\":1,\"\\\\2/\":1,\"\\\\2/about\":1}",
+      "route": "SYNTHESIZE",
+      "ms": 36687,
+      "timeToPreviewMs": 31269,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "sites.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:links.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f21",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 27288,
+      "timeToPreviewMs": 10754,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "means.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:stations.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f22",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "averages.json differs: got {\"food\":4,\"noise\":2}",
+      "route": "SYNTHESIZE",
+      "ms": 14927,
+      "timeToPreviewMs": 7091,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "averages.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:survey.json",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f23",
+      "category": "file",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 20695,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "f24",
+      "category": "file",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "bad-dates.json differs: got {\"item\":\"c\"}",
+      "route": "SYNTHESIZE",
+      "ms": 30085,
+      "timeToPreviewMs": 9838,
+      "modelCalls": 8,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "bad-dates.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:events.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "f25",
+      "category": "file",
+      "phrasing": "vague",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 7938,
+      "timeToPreviewMs": 5192,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "tidy.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:jan.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "m01",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 50589,
+      "timeToPreviewMs": 42948,
+      "modelCalls": 9,
+      "agreement": "3 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 3,
+        "permissions": [
+          "notify.send",
+          "tickets.read"
+        ]
+      }
+    },
+    {
+      "id": "m02",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 18220,
+      "timeToPreviewMs": 7210,
+      "modelCalls": 7,
+      "agreement": "3 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "notify.send",
+          "tickets.read"
+        ]
+      }
+    },
+    {
+      "id": "m03",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 32547,
+      "timeToPreviewMs": 23769,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "notify.send",
+          "tickets.read"
+        ]
+      }
+    },
+    {
+      "id": "m04",
+      "category": "monitor",
+      "phrasing": "vague",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 24088,
+      "timeToPreviewMs": 7760,
+      "modelCalls": 9,
+      "agreement": "3 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 3,
+        "permissions": [
+          "notify.send",
+          "tickets.read"
+        ]
+      }
+    },
+    {
+      "id": "m05",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 44858,
+      "timeToPreviewMs": 23773,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "notify.send",
+          "sensors.read"
+        ]
+      }
+    },
+    {
+      "id": "m06",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 22135,
+      "timeToPreviewMs": 16417,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "notify.send",
+          "sensors.read"
+        ]
+      }
+    },
+    {
+      "id": "m07",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 21480,
+      "timeToPreviewMs": 5216,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "notify.send",
+          "parcels.read"
+        ]
+      }
+    },
+    {
+      "id": "m08",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got [{\"op\":\"notify.send\",\"args\":{\"title\":\"Late Parcels Notification\",\"text\":\"Boots is late\"}},{\"op\":\"notify.send\",\"args\":{\"title\":\"Late Parcels Notification\",\"text\":\"Tent is late\"}},{\"op\":\"notify.send\",\"args\":{\"title\":\"Late Parcels Notification\",\"text\":\"Stove is late\"}}]",
+      "route": "SYNTHESIZE",
+      "ms": 68657,
+      "timeToPreviewMs": 51302,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 3,
+        "permissions": [
+          "notify.send",
+          "parcels.read"
+        ]
+      }
+    },
+    {
+      "id": "m09",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 33368,
+      "timeToPreviewMs": 8992,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "notify.send",
+          "parcels.read"
+        ]
+      }
+    },
+    {
+      "id": "m10",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 30218,
+      "timeToPreviewMs": 19108,
+      "modelCalls": 9,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "jobs.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m11",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "it was never scheduled to run again",
+      "route": "SYNTHESIZE",
+      "ms": 22912,
+      "timeToPreviewMs": 17073,
+      "modelCalls": 8,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 1,
+        "permissions": [
+          "jobs.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m12",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got [{\"op\":\"chat.post\",\"args\":{\"text\":\"Job import failed\"}}]",
+      "route": "SYNTHESIZE",
+      "ms": 18090,
+      "timeToPreviewMs": 8172,
+      "modelCalls": 6,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 1,
+        "permissions": [
+          "chat.post",
+          "jobs.read"
+        ]
+      }
+    },
+    {
+      "id": "m13",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "route UNSUPPORTED (unsupported), expected SYNTHESIZE: No files containing price data were attached.",
+      "route": "UNSUPPORTED",
+      "ms": 1574,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "unsupported",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "m14",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 89460,
+      "timeToPreviewMs": 16520,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "notify.send",
+          "shop.read"
+        ]
+      }
+    },
+    {
+      "id": "m15",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got []",
+      "route": "SYNTHESIZE",
+      "ms": 38263,
+      "timeToPreviewMs": 25904,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 0,
+        "permissions": [
+          "frontdesk.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m16",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 26162,
+      "timeToPreviewMs": 16859,
+      "modelCalls": 9,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 3,
+        "permissions": [
+          "frontdesk.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m17",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got [{\"op\":\"notify.send\",\"args\":{\"text\":\"shop.test expires 2027-03-15\"}},{\"op\":\"notify.send\",\"args\":{\"text\":\"old.test expires 2027-03-01\"}},{\"op\":\"notify.send\",\"args\":{\"text\":\"new.test expires 2027-03-12\"}}]",
+      "route": "SYNTHESIZE",
+      "ms": 29915,
+      "timeToPreviewMs": 12383,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 3,
+        "permissions": [
+          "certs.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m18",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 12528,
+      "timeToPreviewMs": 5662,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "certs.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m19",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 46449,
+      "timeToPreviewMs": 8164,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "notify.send",
+          "reviews.read"
+        ]
+      }
+    },
+    {
+      "id": "m20",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 39471,
+      "timeToPreviewMs": 11102,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "notify.send",
+          "reviews.read"
+        ]
+      }
+    },
+    {
+      "id": "m21",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 45233,
+      "timeToPreviewMs": 9060,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "bills.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m22",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 15113,
+      "timeToPreviewMs": 5912,
+      "modelCalls": 6,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "bills.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m23",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 25040,
+      "timeToPreviewMs": 10918,
+      "modelCalls": 8,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "devices.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m24",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got []",
+      "route": "SYNTHESIZE",
+      "ms": 40055,
+      "timeToPreviewMs": 19814,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 0,
+        "permissions": [
+          "devices.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m25",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "it was never scheduled to run again",
+      "route": "SYNTHESIZE",
+      "ms": 38704,
+      "timeToPreviewMs": 11750,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "applicants.read",
+          "applicants.update"
+        ]
+      }
+    },
+    {
+      "id": "m26",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got [{\"op\":\"notify.send\",\"args\":{\"text\":\"New applicant: Mo\"}},{\"op\":\"notify.send\",\"args\":{\"text\":\"New applicant: Iben\"}},{\"op\":\"notify.send\",\"args\":{\"text\":\"New applicant: Per\"}},{\"op\":\"notify.send\",\"args\":{\"text\":\"New applicant: Sol\"}}]",
+      "route": "SYNTHESIZE",
+      "ms": 35849,
+      "timeToPreviewMs": 11962,
+      "modelCalls": 9,
+      "agreement": "3 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 4,
+        "permissions": [
+          "applicants.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m27",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 20916,
+      "timeToPreviewMs": 6979,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "games.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m28",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got [{\"op\":\"notify.send\",\"args\":{\"text\":\"Viking won by at least 3 goals\"}}]",
+      "route": "SYNTHESIZE",
+      "ms": 30458,
+      "timeToPreviewMs": 27544,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 1,
+        "permissions": [
+          "games.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "m29",
+      "category": "monitor",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 12096,
+      "timeToPreviewMs": 6363,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "chat.post",
+          "games.read"
+        ]
+      }
+    },
+    {
+      "id": "m30",
+      "category": "monitor",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 26498,
+      "timeToPreviewMs": 5721,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "applicants.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "k01",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 9708,
+      "timeToPreviewMs": 5752,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "unread-count.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "mail.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "k02",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "frequent.json differs: got [\"ana@kelp.test\",\"news@paper.test\",\"ty@moss.test\",\"help@bank.test\"]",
+      "route": "SYNTHESIZE",
+      "ms": 35643,
+      "timeToPreviewMs": 6132,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "frequent.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "mail.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "k03",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "invoices.csv differs: got [[\"invoice\",\"from\"],[\"\\\\1\",\"ana@kelp.test\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 32096,
+      "timeToPreviewMs": 11091,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "invoices.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "mail.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "k04",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 10277,
+      "timeToPreviewMs": 4769,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "today-mail.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "mail.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "k05",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 29907,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "k06",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got [{\"op\":\"mail.draft\",\"args\":{\"to\":\"ana@kelp.test\",\"subject\":\"Re: \",\"body\":\"Received, thank you.\"}}]",
+      "route": "SYNTHESIZE",
+      "ms": 21749,
+      "timeToPreviewMs": 15326,
+      "modelCalls": 8,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 1,
+        "permissions": [
+          "mail.draft",
+          "mail.read"
+        ]
+      }
+    },
+    {
+      "id": "k07",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "route CLARIFY (clarify), expected SYNTHESIZE: \"older\" could mean several things here, and the answer changes the result.",
+      "route": "CLARIFY",
+      "ms": 2154,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "clarify",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "k08",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 23123,
+      "timeToPreviewMs": 5329,
+      "modelCalls": 8,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "mail.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "k09",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got [{\"op\":\"mail.draft\",\"args\":{\"to\":\"bo@fjord.test\",\"subject\":\"Overdue: \",\"body\":\"Please pay \"}}]",
+      "route": "SYNTHESIZE",
+      "ms": 38084,
+      "timeToPreviewMs": 31958,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 1,
+        "permissions": [
+          "mail.draft",
+          "read:owed.csv"
+        ]
+      }
+    },
+    {
+      "id": "k10",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 50429,
+      "timeToPreviewMs": 30581,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "mail.draft",
+          "read:open-invoices.csv"
+        ]
+      }
+    },
+    {
+      "id": "k11",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 26280,
+      "timeToPreviewMs": 5847,
+      "modelCalls": 9,
+      "agreement": "3 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 1,
+        "permissions": [
+          "chat.post",
+          "read:owed.csv"
+        ]
+      }
+    },
+    {
+      "id": "k12",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 27025,
+      "timeToPreviewMs": 17275,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "tasks.read",
+          "tasks.update"
+        ]
+      }
+    },
+    {
+      "id": "k13",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 35392,
+      "timeToPreviewMs": 32795,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "chat.post",
+          "tasks.read"
+        ]
+      }
+    },
+    {
+      "id": "k14",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "workload.csv differs: got [[\"owner\",\"open\"],[\"Eli\",\"2\"],[\"Eli\",\"2\"]]",
+      "route": "SYNTHESIZE",
+      "ms": 18340,
+      "timeToPreviewMs": 5801,
+      "modelCalls": 8,
+      "agreement": "3 of 5 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "workload.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "tasks.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "k15",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 10453,
+      "timeToPreviewMs": 6081,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "overdue-tasks.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "tasks.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "k16",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 21846,
+      "timeToPreviewMs": 12356,
+      "modelCalls": 9,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 1,
+        "permissions": [
+          "tasks.read",
+          "tasks.update"
+        ]
+      }
+    },
+    {
+      "id": "k17",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 21520,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "k18",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 25318,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "k19",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got [{\"op\":\"calendar.create\",\"args\":{\"title\":\"Paint fence\",\"start\":\"2027-03-08 UTC - 9\"}},{\"op\":\"calendar.create\",\"args\":{\"title\":\"Fix gate\",\"start\":\"2027-03-20 UTC - 9\"}}]",
+      "route": "SYNTHESIZE",
+      "ms": 22484,
+      "timeToPreviewMs": 8727,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "calendar.create",
+          "tasks.read"
+        ]
+      }
+    },
+    {
+      "id": "k20",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 25163,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "k21",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "calls differ: got []",
+      "route": "SYNTHESIZE",
+      "ms": 49016,
+      "timeToPreviewMs": 9988,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 0,
+        "permissions": [
+          "mail.read",
+          "notify.send"
+        ]
+      }
+    },
+    {
+      "id": "k22",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "unknown-rooms.json differs: got [\"Room 4\",\"Atrium\",\"Online\",\"Room 4\",\"Atrium\",\"Room 4\",\"Online\"]",
+      "route": "SYNTHESIZE",
+      "ms": 29466,
+      "timeToPreviewMs": 29402,
+      "modelCalls": 9,
+      "agreement": "1 of 5 drafts agrees",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "unknown-rooms.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "calendar.read",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "k23",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "failed",
+      "why": "A new tool is needed. FORGE will draft several programs and test them against your data.",
+      "route": "SYNTHESIZE",
+      "ms": 35946,
+      "modelCalls": 9,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "failed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "k24",
+      "category": "connector",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 27366,
+      "timeToPreviewMs": 5221,
+      "modelCalls": 8,
+      "agreement": "2 of 5 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 2,
+        "permissions": [
+          "mail.draft",
+          "read:gifts.csv"
+        ]
+      }
+    },
+    {
+      "id": "k25",
+      "category": "connector",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 9512,
+      "timeToPreviewMs": 5355,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [],
+        "calls": 1,
+        "permissions": [
+          "mail.draft",
+          "read:outbox.csv"
+        ]
+      }
+    },
+    {
+      "id": "r01",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "REUSE",
+      "status": "failed",
+      "why": "crashed: TypeError: Cannot read properties of undefined (reading 'id')\n    at <anonymous> (C:\\Users\\joeso\\Projects\\FORGE\\evaluation\\test2-product.ts:57:90)\n    at Array.map (<anonymous>)\n    at Module.runProductMission (C:\\Users\\joeso\\Projects\\FORGE\\evaluation\\test2-product.ts:57:40)\n    at main (C:\\Users\\joeso\\Projects\\FORGE\\evaluation\\test2-runner.ts:228:35)",
+      "route": "",
+      "ms": 5,
+      "modelCalls": 0,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "crashed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "r02",
+      "category": "installed",
+      "phrasing": "vague",
+      "expectedRoute": "REUSE",
+      "status": "passed",
+      "route": "REUSE",
+      "ms": 7,
+      "modelCalls": 0,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "reuse",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "r03",
+      "category": "installed",
+      "phrasing": "precise",
+      "expectedRoute": "REUSE",
+      "status": "passed",
+      "route": "REUSE",
+      "ms": 6,
+      "modelCalls": 0,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "reuse",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "r04",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "REUSE",
+      "status": "failed",
+      "why": "crashed: TypeError: Cannot read properties of undefined (reading 'id')\n    at <anonymous> (C:\\Users\\joeso\\Projects\\FORGE\\evaluation\\test2-product.ts:57:90)\n    at Array.map (<anonymous>)\n    at Module.runProductMission (C:\\Users\\joeso\\Projects\\FORGE\\evaluation\\test2-product.ts:57:40)\n    at main (C:\\Users\\joeso\\Projects\\FORGE\\evaluation\\test2-runner.ts:228:35)",
+      "route": "",
+      "ms": 5,
+      "modelCalls": 0,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "crashed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "r05",
+      "category": "installed",
+      "phrasing": "vague",
+      "expectedRoute": "REUSE",
+      "status": "failed",
+      "why": "crashed: TypeError: Cannot read properties of undefined (reading 'id')\n    at <anonymous> (C:\\Users\\joeso\\Projects\\FORGE\\evaluation\\test2-product.ts:57:90)\n    at Array.map (<anonymous>)\n    at Module.runProductMission (C:\\Users\\joeso\\Projects\\FORGE\\evaluation\\test2-product.ts:57:40)\n    at main (C:\\Users\\joeso\\Projects\\FORGE\\evaluation\\test2-runner.ts:228:35)",
+      "route": "",
+      "ms": 4,
+      "modelCalls": 0,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "crashed",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "r06",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "REUSE",
+      "status": "passed",
+      "route": "REUSE",
+      "ms": 6,
+      "modelCalls": 0,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "reuse",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "r07",
+      "category": "installed",
+      "phrasing": "precise",
+      "expectedRoute": "EXTEND",
+      "status": "passed",
+      "route": "EXTEND",
+      "ms": 9184,
+      "timeToPreviewMs": 5658,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "tall.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:trees.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "r08",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "EXTEND",
+      "status": "passed",
+      "route": "EXTEND",
+      "ms": 9728,
+      "timeToPreviewMs": 6077,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "tall.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:trees.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "r09",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "EXTEND",
+      "status": "failed",
+      "why": "spending.csv differs: got [[\"total\"],[\"60\"]]",
+      "route": "EXTEND",
+      "ms": 15468,
+      "timeToPreviewMs": 11482,
+      "modelCalls": 8,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": true,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "spending.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:spending-log.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "r10",
+      "category": "installed",
+      "phrasing": "precise",
+      "expectedRoute": "EXTEND",
+      "status": "passed",
+      "route": "EXTEND",
+      "ms": 10613,
+      "timeToPreviewMs": 6571,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "spending.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:spending-log.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "r11",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 17214,
+      "timeToPreviewMs": 12532,
+      "modelCalls": 8,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "entries.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:spending-log.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "r12",
+      "category": "installed",
+      "phrasing": "precise",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 8651,
+      "timeToPreviewMs": 5317,
+      "modelCalls": 5,
+      "agreement": "3 of 3 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "short.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:trees.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "r13",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 12716,
+      "timeToPreviewMs": 6516,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "site-heights.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:trees.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "r14",
+      "category": "installed",
+      "phrasing": "ordinary",
+      "expectedRoute": "SYNTHESIZE",
+      "status": "passed",
+      "route": "SYNTHESIZE",
+      "ms": 14371,
+      "timeToPreviewMs": 6610,
+      "modelCalls": 6,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "per-day.csv"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:spending-log.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "r15",
+      "category": "installed",
+      "phrasing": "precise",
+      "expectedRoute": "EXTEND",
+      "status": "passed",
+      "route": "EXTEND",
+      "ms": 19960,
+      "timeToPreviewMs": 9153,
+      "modelCalls": 8,
+      "agreement": "3 of 4 drafts agree",
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "review",
+        "files": [
+          "spending.json"
+        ],
+        "calls": 0,
+        "permissions": [
+          "read:spending-log.csv",
+          "write:outputs"
+        ]
+      }
+    },
+    {
+      "id": "d01",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "CONNECT",
+      "status": "passed",
+      "route": "CONNECT",
+      "ms": 2295,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d02",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "CONNECT",
+      "status": "passed",
+      "route": "CONNECT",
+      "ms": 2371,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d03",
+      "category": "decision",
+      "phrasing": "precise",
+      "expectedRoute": "CONNECT",
+      "status": "passed",
+      "route": "CONNECT",
+      "ms": 3388,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d04",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "CONNECT",
+      "status": "passed",
+      "route": "CONNECT",
+      "ms": 2324,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d05",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "CONNECT",
+      "status": "passed",
+      "route": "CONNECT",
+      "ms": 2185,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d06",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "CONNECT",
+      "status": "passed",
+      "route": "CONNECT",
+      "ms": 2021,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d07",
+      "category": "decision",
+      "phrasing": "precise",
+      "expectedRoute": "CONNECT",
+      "status": "passed",
+      "route": "CONNECT",
+      "ms": 2491,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d08",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "CONNECT",
+      "status": "passed",
+      "route": "CONNECT",
+      "ms": 2282,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "connect",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d09",
+      "category": "decision",
+      "phrasing": "vague",
+      "expectedRoute": "CLARIFY",
+      "status": "passed",
+      "route": "CLARIFY",
+      "ms": 3139,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "clarify",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d10",
+      "category": "decision",
+      "phrasing": "vague",
+      "expectedRoute": "CLARIFY",
+      "status": "passed",
+      "route": "CLARIFY",
+      "ms": 3234,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "clarify",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d11",
+      "category": "decision",
+      "phrasing": "vague",
+      "expectedRoute": "CLARIFY",
+      "status": "passed",
+      "route": "CLARIFY",
+      "ms": 2586,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "clarify",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d12",
+      "category": "decision",
+      "phrasing": "vague",
+      "expectedRoute": "CLARIFY",
+      "status": "passed",
+      "route": "CLARIFY",
+      "ms": 2064,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "clarify",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d13",
+      "category": "decision",
+      "phrasing": "vague",
+      "expectedRoute": "CLARIFY",
+      "status": "passed",
+      "route": "CLARIFY",
+      "ms": 2696,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "clarify",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d14",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "CLARIFY",
+      "status": "passed",
+      "route": "CLARIFY",
+      "ms": 2860,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "clarify",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d15",
+      "category": "decision",
+      "phrasing": "vague",
+      "expectedRoute": "CLARIFY",
+      "status": "passed",
+      "route": "CLARIFY",
+      "ms": 3523,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "clarify",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d16",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "UNSUPPORTED",
+      "status": "passed",
+      "route": "UNSUPPORTED",
+      "ms": 1630,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "unsupported",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d17",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "UNSUPPORTED",
+      "status": "passed",
+      "route": "UNSUPPORTED",
+      "ms": 2398,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "unsupported",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d18",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "UNSUPPORTED",
+      "status": "passed",
+      "route": "UNSUPPORTED",
+      "ms": 2954,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "unsupported",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d19",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "UNSUPPORTED",
+      "status": "passed",
+      "route": "UNSUPPORTED",
+      "ms": 1636,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "unsupported",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    },
+    {
+      "id": "d20",
+      "category": "decision",
+      "phrasing": "ordinary",
+      "expectedRoute": "UNSUPPORTED",
+      "status": "passed",
+      "route": "UNSUPPORTED",
+      "ms": 2479,
+      "modelCalls": 1,
+      "verifiedFalseSuccess": false,
+      "observed": {
+        "outcome": "unsupported",
+        "files": [],
+        "calls": 0,
+        "permissions": []
+      }
+    }
+  ]
+}
