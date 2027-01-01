@@ -4,7 +4,7 @@ import { addBusinessDays } from "../recipe/time";
 import { dayText } from "../recipe/values";
 import { quoteText } from "../recipe/expr";
 import type { Json } from "../table";
-import { cellKey, numbersOf, daysOf, feature, type Feature } from "./features";
+import { cellKey, clockGaps, numbersOf, daysOf, feature, type Feature } from "./features";
 import { atomsFor, learnFilter, upward } from "./filters";
 import { rates, weight } from "./solve";
 import type { Hint } from "./hint";
@@ -126,6 +126,11 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
         base.push({ expr: `minutes_between(${a.expr}, ${b.expr})`, v, cost: 2.6, simple: true });
         base.push({ expr: `hours_between(${a.expr}, ${b.expr})`, v: v.map((x) => x / 60), cost: 2.6, simple: true });
       }
+    for (const g of clockGaps(features)) {
+      const v = Float64Array.from(at, (i) => g.minutes[rows[i]] ?? NaN);
+      if (v.some(Number.isNaN)) continue;
+      base.push({ expr: g.expr, v, cost: 2.6, simple: true }, { expr: g.expr.replace("minutes", "hours"), v: v.map((x) => x / 60), cost: 2.5, simple: true });
+    }
     // Whole-table totals, for shares.
     const totals: Num[] = [];
     for (const { f, nums } of mapped.slice(0, 40)) {
@@ -245,6 +250,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       }
     if (found.length && Math.min(...found.map((f) => f.cost)) < 6) return;
     across();
+    stepped(pairs);
     solved();
     if (found.length && Math.min(...found.map((f) => f.cost)) < 7.5) return;
     if (k > (quick ? 3 : 1) && k <= MAX_TRIPLE_ROWS) {
@@ -286,6 +292,43 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
           check({ expr: `greatest(${list})`, v: Float64Array.from(rows, (r) => Math.max(...set.map((f) => f.nums![r]!))), cost: cost + 0.3, simple: true });
           check({ expr: `least(${list})`, v: Float64Array.from(rows, (r) => Math.min(...set.map((f) => f.nums![r]!))), cost: cost + 0.3, simple: true });
         }
+    }
+    /** "Five or more get 10% off", "delivery is free over 50": the same sum, changed for some of the rows. */
+    function stepped(pairs: Num[]) {
+      if (!spread || holes || k < 5) return;
+      const local = features.filter((f) => f.column).slice(0, 16).map((f) => feature(f.expr, rows.map((r) => f.values[r]), f.cost, f.column));
+      const end = Date.now() + 500;
+      for (const e of [...top, ...pairs.filter((p) => !/sum\(|mean\(|max\(/.test(p.expr)).sort((a, b) => a.cost - b.cost).slice(0, 160)]) {
+        if (Date.now() > end) return;
+        for (const add of [false, true]) {
+          if (!add && e.v.some((x) => x === 0)) continue;
+          const gaps = Array.from({ length: k }, (_, i) => (add ? yv[i] - e.v[i] : yv[i] / e.v[i]));
+          const slack = (i: number) => (add ? half : half / Math.abs(e.v[i])) + 1e-9;
+          const kinds: { c: number; rows: number[] }[] = [];
+          // The rows least blurred by rounding say what the rates are.
+          for (const i of [...gaps.keys()].sort((a, b) => slack(a) - slack(b))) {
+            const hit = kinds.find((q) => Math.abs(q.c - gaps[i]) <= slack(i) + 1e-9);
+            if (hit) hit.rows.push(i);
+            else {
+              let c: number | undefined;
+              for (let p = 0; p <= 3 && c === undefined; p++) if (Math.abs(Number(gaps[i].toFixed(p)) - gaps[i]) <= slack(i)) c = Number(gaps[i].toFixed(p));
+              if (c === undefined || kinds.length === 2) { kinds.length = 0; break; }
+              kinds.push({ c, rows: [i] });
+            }
+          }
+          if (kinds.length !== 2 || kinds.some((q) => q.rows.length < 2)) continue;
+          const plain = add ? 0 : 1;
+          if (!kinds.some((q) => q.c === plain) && weight(kinds[0].c) + weight(kinds[1].c) > 4) continue;
+          const [some, rest] = kinds[1].c === plain ? kinds : kinds[0].c === plain ? [kinds[1], kinds[0]] : kinds;
+          const t = { n: k, classOf: new Int32Array(k).fill(-1), need: [some.rows.length], distinct: false };
+          for (const i of some.rows) t.classOf[i] = 0;
+          for (const a of learnFilter(atomsFor(local, t, hint), t, 6, hint)) {
+            const on = new Set(some.rows);
+            const pct = [...hint.numbers].some((h) => Math.abs(1 - h / 100 - some.c) < 1e-9 || Math.abs(1 + h / 100 - some.c) < 1e-9 || h === some.c || h === -some.c) ? 0.3 : 0.9 + 0.5 * weight(some.c);
+            check({ expr: add ? `${wrap(e)} + if(${a.expr}, ${some.c}, ${rest.c})` : `${wrap(e)} * if(${a.expr}, ${some.c}, ${rest.c})`, v: e.v.map((x, i) => (add ? x + (on.has(i) ? some.c : rest.c) : x * (on.has(i) ? some.c : rest.c))), cost: e.cost + a.cost + 1.2 + pct, simple: false });
+          }
+        }
+      }
     }
     /** A rate for each column plus a fixed part, or a rate that depends on a category. */
     function solved() {
@@ -482,7 +525,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
 
     /** "Out when there are none, low under the reorder level, otherwise ok": one test at a time. */
     function decisions() {
-      const local = features.filter((f) => f.column || f.cost < 2.3).slice(0, 24).map((f) => feature(f.expr, rows.map((r) => f.values[r]), f.cost, f.column));
+      const local = features.filter((f) => f.column || f.cost < 2.4).slice(0, 24).map((f) => feature(f.expr, rows.map((r) => f.values[r]), f.cost, f.column));
       const end = Date.now() + 700;
       let best = Infinity;
       const walk = (left: string[], at: number[], head: string, cost: number, depth: number) => {
@@ -495,7 +538,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
         const here = local.map((f) => feature(f.expr, at.map((i) => f.values[i]), f.cost, f.column));
         for (const yes of left) {
           const t = { n: at.length, classOf: Int32Array.from(at, (i) => (keys[i] === yes ? 0 : -1)), need: [at.filter((i) => keys[i] === yes).length], distinct: false };
-          for (const a of atomsFor(here, t, hint).filter((x) => exact(x.bits, t)).slice(0, left.length > 2 ? 3 : 7)) walk(left.filter((l) => l !== yes), at.filter((i) => keys[i] !== yes), `${head}if(${a.expr}, ${text(yes)}, `, cost + a.cost * 0.8 + 0.6, depth + 1);
+          for (const a of atomsFor(here, t, hint).filter((x) => exact(x.bits, t)).slice(0, left.length > 2 ? 3 : 7)) walk(left.filter((l) => l !== yes), at.filter((i) => keys[i] !== yes), `${head}if(${a.expr}, ${text(yes)}, `, cost + a.cost * 0.8 + 0.6 + (!hint.dates?.length && /'\d{4}-\d\d-\d\d/.test(a.expr) ? 1.5 : 0), depth + 1);
         }
       };
       walk(labels, keys.map((_, i) => i), "", 1.5, 0);

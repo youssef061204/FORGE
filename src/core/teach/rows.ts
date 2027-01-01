@@ -214,7 +214,8 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
     }
     if (c.every((x) => x === 0)) return;
     keys.push({ expr, cmp: c, cost });
-    keys.push({ expr: `${expr} desc`, cmp: c.map((x) => (Math.abs(x) === 9 ? x : -x)), cost: cost + 0.1 });
+    // Names in Z to A order are nearly always something else.
+    keys.push({ expr: `${expr} desc`, cmp: c.map((x) => (Math.abs(x) === 9 ? x : -x)), cost: cost + (vs.some((v) => typeof v === "string" && !/^\d{4}-\d/.test(v)) ? 1.6 : 0.1) });
   };
   const shown = new Set<string>();
   report.columns.forEach((name, j) => {

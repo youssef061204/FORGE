@@ -1,21 +1,21 @@
 /** What a person's own sentence about the report says, read by rule. */
 import type { Recipe } from "../recipe/schema";
 
-export type Hint = { text: string; numbers: Set<number>; words: Set<string>; strict?: boolean; digits?: number; values?: Set<string>; columns?: string[]; allColumns?: string[]; dates?: string[]; near?: Map<number, Set<string>>; /** numbers read from the report's own labels, such as "50+" */ labels?: Map<number, Set<string>>; /** values the sentence rules out: "not cancelled" */ not?: Set<string>; /** the sentence gives a second thing to sort by */ ties?: boolean; order?: "up" | "down" | "some"; orderWords?: string; limits?: Map<number, Set<string>>; window?: "ahead" | "behind" | "past" };
+export type Hint = { text: string; numbers: Set<number>; words: Set<string>; strict?: boolean; digits?: number; values?: Set<string>; columns?: string[]; allColumns?: string[]; dates?: string[]; near?: Map<number, Set<string>>; /** numbers read from the report's own labels, such as "50+" */ labels?: Map<number, Set<string>>; /** the sentence with its times of day left in */ clock?: string; /** values the sentence rules out: "not cancelled" */ not?: Set<string>; /** the sentence gives a second thing to sort by */ ties?: boolean; order?: "up" | "down" | "some"; orderWords?: string; limits?: Map<number, Set<string>>; window?: "ahead" | "behind" | "past" };
 export const NO_HINT: Hint = { text: "", numbers: new Set(), words: new Set() };
 
 const COUNT_WORDS: Record<string, number> = { once: 1, twice: 2, thrice: 3, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12, twenty: 20 };
 
 export function hintFrom(text: string): Hint {
   // File names and date patterns aren't conditions.
-  const t = text.replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
+  const t = text.replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b\d{1,2}:\d\d\b/gi, " ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
   const numbers = new Set<number>();
   for (const m of t.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const n = Number(m[0].replaceAll(",", ""));
     if (Number.isFinite(n)) numbers.add(n);
   }
   const words = new Set(t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1));
-  for (const w of words) if (COUNT_WORDS[w] && !new RegExp(`\\b${w} (decimal|row|object|line|file)`, "i").test(t)) numbers.add(COUNT_WORDS[w]);
+  for (const w of words) if (COUNT_WORDS[w] && !new RegExp(`\\b${w} (decimal|row|object|line|file|column|list|part|table|month|week|sheet)`, "i").test(t)) numbers.add(COUNT_WORDS[w]);
   // "30 to 49, 50 and over": the 49 says nothing the 50 doesn't.
   for (const m of t.matchAll(/\d+\s?(?:-|–|to)\s?(\d+)/g)) if (numbers.has(Number(m[1]) + 1)) numbers.delete(Number(m[1]));
   const over = /\b(over|above|more than|greater than|longer than|exceed\w*|under|below|less than|fewer than|past|after|before)\b/i.test(t);
@@ -40,6 +40,7 @@ export function hintFrom(text: string): Hint {
   ] as [string, string[]][]) for (const m of t.matchAll(new RegExp(re, "gi"))) mark(m[1], ops);
   return {
     text: t,
+    clock: text,
     ties: /\bties?\b|\bthen by\b|\band then\b|\b(?:order|sort|sorted|ordered)\b[^.;]{0,30}\b(?:date|day|name|team|class)\b and\b/i.test(t),
     order,
     orderWords: said.toLowerCase(),

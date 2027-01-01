@@ -64,7 +64,7 @@ function expr(e: Expr, ctx: Ctx): string {
       }
       // These read other rows of the step's own table.
       if (name === "previous") return `(H.row! > 1 ? ((r: Row): Json => ${expr(e.args[0], ctx)})(T[H.row! - 2]) : null)`;
-      if (name === "running_total") return `T.slice(0, H.row!).reduce((s: number, r) => s + (H.num(${expr(e.args[0], ctx)}) ?? 0), 0)`;
+      if (name === "running_total") return `H.runningTotals(T.map((r) => ${expr(e.args[0], ctx)}))[H.row! - 1]`;
       const args = e.args.map((a) => `() => ${expr(a, ctx)}`);
       return `H.call(${S(name)}, [${args.join(", ")}])`;
     }

@@ -243,7 +243,7 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
       const clock = clockOf(f);
       if (clock && f.values.every((v) => v === null || v === "" || /^\d\d:/.test(String(v)))) {
         const show = (x: number) => quoteText(`${String(Math.floor(x / 60)).padStart(2, "0")}:${String(Math.round(x % 60)).padStart(2, "0")}`);
-        const told = clockTimes(hint.text);
+        const told = clockTimes(hint.clock ?? hint.text);
         const marks = new Set(told);
         const edge = (from: number, to: number) => {
           for (const step of [60, 30, 15, 5, 1]) for (let t = Math.ceil((from + 0.01) / step) * step; t <= to; t += step) return void marks.add(t);

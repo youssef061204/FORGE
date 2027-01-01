@@ -11,7 +11,7 @@ import { roundTo } from "../recipe/functions";
 import { printName } from "../recipe/expr";
 import type { FileShape, Recipe, Step } from "../recipe/schema";
 import { isRecord, type Json, type Row, type Table } from "../table";
-import { alongRows, cellKey, cellOf, numbersOf, clockFeatures, spelledDates, columnFeatures, derived, pairFeatures, feature, type Feature } from "./features";
+import { alongRows, cellKey, cellOf, clockGaps, numbersOf, clockFeatures, spelledDates, columnFeatures, derived, pairFeatures, feature, type Feature } from "./features";
 import { atomsFor, has, isCode, type Atom } from "./filters";
 import { disagreement, hintFrom, labelLimits, readAgainst, type Hint } from "./hint";
 import { agreeing, type Settled } from "./ask";
@@ -513,7 +513,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
   // What can be added up.
   const nums = raw.filter((f) => f.nums);
   const items: { expr: string; values: (number | null)[]; cost: number; column?: string }[] = nums.map((f) => ({ expr: f.column ? `num(${f.expr})` : f.expr, values: f.nums!, cost: f.cost, column: f.column }));
-  const two = nums.slice(0, 8);
+  const two = nums.filter((f) => f.column).slice(0, 8);
   const zip = (a: Feature, b: Feature, g: (x: number, y: number) => number) => a.nums!.map((x, i) => (x === null || b.nums![i] === null ? null : g(x, b.nums![i]!)));
   for (let a = 0; a < two.length; a++)
     for (let b = 0; b < two.length; b++) {
@@ -532,14 +532,15 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
     }
   const days = raw.filter((f) => f.days && f.column).slice(0, 4);
   for (const a of days) for (const b of days) if (a !== b) items.push({ expr: `days_between(${a.expr}, ${b.expr})`, values: a.days!.map((x, i) => (x === null || b.days![i] === null ? null : b.days![i]! - x)), cost: 2.8 });
+  for (const g of clockGaps(raw)) items.unshift({ expr: g.expr.replace("minutes", "hours"), values: g.minutes.map((x) => (x === null ? null : x / 60)), cost: 2.6 }, { expr: g.expr, values: g.minutes, cost: 2.7 });
   const some = (rows: number[], v: (number | null)[]) => rows.map((i) => v[i]).filter((x): x is number => x !== null);
   const aggs: Agg[] = [{ expr: "count()", fn: "count", of: "", cost: 1.2, run: (rows) => rows.length }];
-  for (const it of items.slice(0, 90)) {
+  for (const it of items.sort((a, b) => a.cost - b.cost).slice(0, 90)) {
     const c = it.cost;
     const add = (fn: string, extra: number, run: (xs: number[]) => Json) => aggs.push({ expr: `${fn}(${it.expr})`, fn, of: it.column ?? it.expr, cost: c + extra, run: (rows) => run(some(rows, it.values)) });
     add("sum", 0.5, (xs) => xs.reduce((a, b) => a + b, 0));
     add("mean", 0.7, (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null));
-    if (it.column || /^days/.test(it.expr)) {
+    if (it.column || /^(days|hours|minutes)|^\S+ [-*] \S+$/.test(it.expr)) {
       add("max", 0.7, (xs) => (xs.length ? Math.max(...xs) : null));
       add("min", 0.8, (xs) => (xs.length ? Math.min(...xs) : null));
       add("median", 1.4, (xs) => {
@@ -700,6 +701,14 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
                 const part = new Map([...groups].map(([k, rows]) => [k, rows.filter((i) => has(c.bits, i))]));
                 const literal = norm(/'([^']*)'/.exec(c.expr)?.[1] ?? "");
                 const named = (literal.length > 1 && (literal.includes(asked) || asked.includes(literal)) ? -2 : asked.length > 2 && norm(c.expr).includes(asked.slice(0, 12)) ? -1.5 : 0) + (c.said ? -1 : 0);
+                // "Money out": the same total with its sign turned round.
+                for (const a of aggs) {
+                  if (a.fn !== "sum" || a.cost > 2) continue;
+                  if (!want.keys[j].some((k) => k !== "#0")) break;
+                  if (!wantKey.every((k, i) => { const v = a.run(part.get(k)!); return typeof v === "number" && cellKey(roundTo(-v, D)) === want.keys[j][i]; })) continue;
+                  hits.push({ agg: { expr: `sum(if(${c.expr}, 0 - ${a.expr.slice(4, -1)}, 0))`, fn: "sum", of: a.of, cost: a.cost + c.cost, run: (rows) => roundTo(-(a.run(rows.filter((i) => has(c.bits, i))) as number), 10) }, cost: a.cost + c.cost + 0.9 + named });
+                  break;
+                }
                 for (const a of aggs) {
                   if (a.fn !== "count" && a.fn !== "sum") continue;
                   if (a.expr.includes("is_empty") || a.cost > 3.2) continue;
@@ -725,7 +734,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         // Groups left out of the report may depend on a count or a total.
         if (order.length > want.rows) for (const a of aggs.filter((x) => x.cost < 2.4 && x.fn !== "list" && x.fn !== "first" && x.fn !== "last").slice(0, 16)) addAgg(a, a.cost + 0.5);
         const forced = new Map(js.map((j, d) => [j, local[d]]));
-        const plans = explainRows(want, [...local, ...derived(local.slice(0, js.length), 20).filter((f) => f.cost < 2.4)], order.length, { hint, forced, grouped: true, keep: 14, deadline, quick, filterFeatures: local });
+        const plans = explainRows(want, [...local, ...derived(local.slice(0, js.length), 20).filter((f) => f.cost < 2.4), ...(open.length && order.length === want.rows && want.rows > 2 ? alongRows(local.slice(js.length, js.length + 14)) : [])], order.length, { hint, forced, grouped: true, keep: 14, deadline, quick, filterFeatures: local });
         for (const p of plans) {
           const cost = keyCost + p.cost + (where?.cost ?? 0);
           out.push({

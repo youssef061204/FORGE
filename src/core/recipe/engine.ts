@@ -10,7 +10,7 @@
 import { keyOf, UNSAFE_KEYS, type Json, type Row, type Table } from "../table";
 import { didYouMean, RecipeError, type Diagnostic } from "./diagnostics";
 import { ExprError, parseExpr, walkExpr, type Expr } from "./expr";
-import {
+import { runningTotals,
   AGGREGATES,
   ALL_FUNCTION_NAMES,
   lookup,
@@ -305,8 +305,7 @@ function compileScalar(e: Expr, ctx: Ctx, source: string): { fn: RowFn; type: Va
         windows.list.push((rows) => {
           const vs = rows.map(arg.fn);
           if (found.name === "previous") return [null, ...vs.slice(0, -1)];
-          let total = 0;
-          return vs.map((v) => (total += toNumber(v) ?? 0));
+          return runningTotals(vs);
         });
         const env = ctx.env;
         return { fn: () => (windows.values[slot] as Json[])[env.row! - 1], type: found.name === "previous" ? arg.type : "number" };

@@ -138,6 +138,7 @@ export function columnFeatures(table: Table): Feature[] {
   return out;
 }
 
+const titled = (s: string) => s.toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, (_, p: string, c: string) => p + c.toUpperCase());
 const DELIMITERS = [" ", ",", ", ", ";", "|", "-", "_", "/", ":", ": ", "=", "@", ".", " - ", "\t"];
 
 /** Readings of a column that reports often use. */
@@ -183,12 +184,28 @@ export function derived(base: Feature[], limit = 400): Feature[] {
     if (text.some((t) => t !== null && t !== t.trim()))
       for (const [name, g] of [["lower", (s: string) => s.toLowerCase()], ["upper", (s: string) => s.toUpperCase()], ["title", (s: string) => s.toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, (_, p: string, c: string) => p + c.toUpperCase())]] as const) push(`${name}(trim(${e}))`, map((s) => g(s.trim())), 2.6);
     push(`len(${e})`, map((s) => [...s].length), 3.5);
+    // Phone numbers and codes, tidied: no spaces, digits only, without the first character.
+    if (text.some((t) => t !== null && /\d/.test(t))) {
+      const bare = map((s) => s.replaceAll(" ", ""));
+      const digits = map((s) => s.replace(/[^0-9]/g, ""));
+      if (differs(bare)) push(`replace(${e}, ' ', '')`, bare, 2.6), push(`slice(replace(${e}, ' ', ''), 1)`, map((s) => s.replaceAll(" ", "").slice(1)), 3.2);
+      if (differs(digits) && digits.some((d) => d)) push(`regex_replace(${e}, '[^0-9]', '')`, digits, 2.9), push(`slice(regex_replace(${e}, '[^0-9]', ''), 1)`, map((s) => s.replace(/[^0-9]/g, "").slice(1)), 3.4);
+    }
+    push(`slice(${e}, 1)`, map((s) => s.slice(1)), 3.6);
     for (const d of DELIMITERS) {
       const parts = text.map((t) => (t === null ? null : t.split(d)));
       const most = Math.max(...parts.map((p) => p?.length ?? 0));
       if (most < 2 || parts.filter((p) => p && p.length > 1).length < text.length * 0.5) continue;
       for (let k = 1; k <= Math.min(most, 10); k++) push(`split_part(${e}, ${quoteText(d)}, ${k})`, parts.map((p) => p?.[k - 1] ?? null), 2.5 + k * 0.1);
       push(`split_part(${e}, ${quoteText(d)}, -1)`, parts.map((p) => p?.at(-1) ?? null), 2.8);
+      // "First name, properly capitalised": part of a cell, in another case.
+      if (d === " " || d === "@" || d === ", ")
+        for (const k of [1, 2, -1])
+          for (const [name, g] of [["title", titled], ["lower", (s: string) => s.toLowerCase()], ["upper", (s: string) => s.toUpperCase()]] as const) {
+            const part = parts.map((p) => (k < 0 ? p?.at(-1) : p?.[k - 1]) ?? null);
+            const v = part.map((t) => (t === null ? null : g(t)));
+            if (v.some((x, i) => x !== part[i])) push(`${name}(split_part(${e}, ${quoteText(d)}, ${k}))`, v, 3 + (k < 0 ? 0.2 : 0));
+          }
     }
     for (const k of [1, 2, 3, 4]) {
       push(`left(${e}, ${k})`, map((s) => [...s].slice(0, k).join("")), 3 + k * 0.1);
@@ -242,7 +259,20 @@ export function clockFeatures(base: Feature[], now: string | undefined): Feature
     (Object.keys(key) as (keyof typeof key)[]).map((k) => ({ ...feature(`${k}(${f.expr}) == ${k}(today())`, f.days!.map((d) => d !== null && key[k](d) === key[k](today)), 2.6), test: true })),
   );
   const before = dates.slice(0, 4).map((f) => ({ ...feature(`month_key(${f.expr}) == month_key(add_days(today(), -day(today())))`, f.days!.map((d) => d !== null && key.month_key(d) === key.month_key(today - Number(now.slice(8, 10)))), 3), test: true }));
-  return [...dates.map((f) => feature(`days_until(${f.expr})`, f.days!.map((d) => (d === null ? null : d - today)), 2.3)), ...same, ...before];
+  const month = Number(now.slice(5, 7));
+  const birthdays = dates.slice(0, 4).flatMap((f) => [
+    { ...feature(`month(${f.expr}) == month(today())`, f.days!.map((d) => d !== null && Number(dayText(d).slice(5, 7)) === month), 2.8), test: true },
+    { ...feature(`right(date(${f.expr}), 5) == right(today(), 5)`, f.days!.map((d) => d !== null && dayText(d).slice(5) === now.slice(5, 10)), 3.2), test: true },
+  ]);
+  const since = dates.map((f) => feature(`days_between(${f.expr}, today())`, f.days!.map((d) => (d === null ? null : today - d)), 2.35));
+  const ages = dates.map((f) => feature(`floor(days_between(${f.expr}, today()) / 365.25)`, f.days!.map((d) => (d === null ? null : Math.floor((today - d) / 365.25))), 3.2));
+  return [...since, ...ages, ...birthdays, ...dates.map((f) => feature(`days_until(${f.expr})`, f.days!.map((d) => (d === null ? null : d - today)), 2.3)), ...same, ...before];
+}
+
+/** Minutes from one column of bare times to another, past midnight when it ends earlier. */
+export function clockGaps(base: Feature[]): { expr: string; minutes: (number | null)[] }[] {
+  const clocks = base.filter((f) => f.column && !f.days && !f.nums).flatMap((f) => { const m = clockOf(f); return m ? [{ f, m }] : []; }).slice(0, 4);
+  return clocks.flatMap((a) => clocks.filter((b) => b !== a).map((b) => ({ expr: `minutes_between(${a.f.expr}, ${b.f.expr})`, minutes: a.m.map((x, i) => (x === null || b.m[i] === null ? null : b.m[i]! - x + (b.m[i]! < x ? 1440 : 0))) })));
 }
 
 /** A column of bare times, 09:30, in minutes after midnight. */
@@ -286,13 +316,7 @@ export function pairFeatures(base: Feature[]): Feature[] {
       if (x.every((v) => v !== null && !Number.isNaN(v)) && y.every((v) => v !== null && !Number.isNaN(v))) out.push(feature(`minutes_between(${a.expr}, ${b.expr})`, zip(x, y, (p, q) => q - p), 2.4));
       else out.push(feature(`days_between(${a.expr}, ${b.expr})`, zip(a.days!, b.days!, (p, q) => q - p), 2.4));
     }
-  const clocks = base.filter((f) => f.column && !f.days && !f.nums).flatMap((f) => { const m = clockOf(f); return m ? [{ f, m }] : []; }).slice(0, 4);
-  for (const a of clocks)
-    for (const b of clocks) {
-      if (a === b) continue;
-      const gap = zip(a.m, b.m, (p, q) => q - p + (q < p ? 1440 : 0));
-      out.push(feature(`minutes_between(${a.f.expr}, ${b.f.expr})`, gap, 2.5), feature(`hours_between(${a.f.expr}, ${b.f.expr})`, gap.map((x) => (x === null ? null : x / 60)), 2.5));
-    }
+  for (const g of clockGaps(base)) out.push(feature(g.expr, g.minutes, 2.5), feature(g.expr.replace("minutes", "hours"), g.minutes.map((x) => (x === null ? null : x / 60)), 2.5));
   for (let a = 0; a < nums.length; a++)
     for (let b = 0; b < nums.length; b++) {
       if (a === b) continue;

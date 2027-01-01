@@ -1,6 +1,6 @@
 /** The helper object emitted TypeScript calls: value semantics only, no step logic. */
 import { keyOf, type Json, type Row } from "../table";
-import { AGGREGATES, SCALARS } from "./functions";
+import { AGGREGATES, runningTotals, SCALARS } from "./functions";
 import { interval, occurrences, overlaps } from "./time";
 import { safeRegex, type SafeRegex } from "./regex";
 import { compare, equal, numberText, passes, sortCompare, toNumber, toText, ValueError } from "./values";
@@ -24,7 +24,7 @@ export const helpers = {
     const n = toNumber(v);
     return n === null ? null : -n;
   },
-  num: (v: Json) => toNumber(v),
+  runningTotals,
   passes,
   equal,
   arith(op: string, a: Json, b: Json): Json {

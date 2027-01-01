@@ -84,6 +84,14 @@ export function roundTo(x: number, digits: number): number {
   return (Math.sign(x) * Math.round(scaled)) / f;
 }
 
+/** Totals down the page, kept free of binary noise: 0.1 + 0.2 - 0.3 is 0. */
+export function runningTotals(values: Json[]): number[] {
+  const ns = values.map((v) => toNumber(v) ?? 0);
+  const places = Math.min(10, Math.max(0, ...ns.map((n) => /\.(\d+)$/.exec(String(n))?.[1].length ?? 0)));
+  let total = 0;
+  return ns.map((n) => (total = roundTo(total + n, places)));
+}
+
 const WEEKDAYS = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"];
 
 function text1(english: (a: string) => string, f: (s: string) => Json): ScalarFn {
