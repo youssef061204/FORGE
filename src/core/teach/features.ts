@@ -203,7 +203,7 @@ export function derived(base: Feature[], limit = 400): Feature[] {
       if (t.every((x) => /^\d+\.\d+$/.test(x)) && new Set(t).size === t.length && new Set(t.map((x) => x.split(".")[1].length)).size > 1)
         for (const k of [1, 2]) push(`split_part(${e}, '.', ${k})`, t.map((x) => x.split(".")[k - 1]), 2.6);
       // The first figures of a whole number: 1923 is in the 192-.
-      if (t.every((x) => /^\d{4,}(\.\d+)?$/.test(x))) for (const k of [1, 2, 3, 4]) push(`left(${e}, ${k})`, t.map((x) => x.slice(0, k)), 3 + k * 0.1);
+      if (t.every((x) => /^(1[5-9]|20)\d\d(\.\d+)?$/.test(x))) for (const k of [1, 2, 3, 4]) push(`left(${e}, ${k})`, t.map((x) => x.slice(0, k)), 3 + k * 0.1);
       continue;
     }
     const text = f.values.map((v) => (v === null ? null : typeof v === "string" ? v : toText(v)));
@@ -335,7 +335,15 @@ export function clockFeatures(base: Feature[], now: string | undefined): Feature
 /** Minutes from one column of bare times to another, past midnight when it ends earlier. */
 export function clockGaps(base: Feature[]): { expr: string; minutes: (number | null)[] }[] {
   const clocks = base.filter((f) => f.column && !f.days && !f.nums).flatMap((f) => { const m = clockOf(f); return m ? [{ f, m }] : []; }).slice(0, 4);
-  return clocks.flatMap((a) => clocks.filter((b) => b !== a).map((b) => ({ expr: `minutes_between(${a.f.expr}, ${b.f.expr})`, minutes: a.m.map((x, i) => (x === null || b.m[i] === null ? null : b.m[i]! - x + (b.m[i]! < x ? 1440 : 0))) })));
+  return clocks.flatMap((a) => clocks.filter((b) => b !== a).flatMap((b) => {
+    const gap = a.m.map((x, i) => (x === null || b.m[i] === null ? null : b.m[i]! - x));
+    const wrapped = { expr: `minutes_between(${a.f.expr}, ${b.f.expr})`, minutes: gap.map((x) => (x === null ? null : x + (x < 0 ? 1440 : 0))) };
+    const back = gap.filter((x): x is number => x !== null && x < 0);
+    // Two minutes early isn't 1,438 minutes late. A night shift is hours before, not minutes.
+    const signed = { expr: `(minutes_between('00:00', ${b.f.expr}) - minutes_between('00:00', ${a.f.expr}))`, minutes: gap };
+    if (/due|sched|plan|expect|book|timetabl|promis|target/i.test(`${a.f.column} ${b.f.column}`) && gap.every((x) => x === null || Math.abs(x) < 240)) return [signed];
+    return back.some((x) => x <= -240) ? [wrapped] : back.length ? [signed] : gap.every((x) => x === null || x < 120) ? [wrapped, signed] : [wrapped];
+  }));
 }
 
 /** A column of bare times, 09:30, in minutes after midnight. */
@@ -379,7 +387,7 @@ export function pairFeatures(base: Feature[]): Feature[] {
       if (x.every((v) => v !== null && !Number.isNaN(v)) && y.every((v) => v !== null && !Number.isNaN(v))) out.push(feature(`minutes_between(${a.expr}, ${b.expr})`, zip(x, y, (p, q) => q - p), 2.4));
       else out.push(feature(`days_between(${a.expr}, ${b.expr})`, zip(a.days!, b.days!, (p, q) => q - p), 2.4));
     }
-  for (const g of clockGaps(base)) out.push(feature(g.expr, g.minutes, 2.5), feature(g.expr.replace("minutes", "hours"), g.minutes.map((x) => (x === null ? null : x / 60)), 2.5));
+  for (const g of clockGaps(base)) out.push(feature(g.expr, g.minutes, 2.5), feature(g.expr.replaceAll("minutes_between", "hours_between"), g.minutes.map((x) => (x === null ? null : x / 60)), 2.5));
   for (let a = 0; a < nums.length; a++)
     for (let b = 0; b < nums.length; b++) {
       if (a === b) continue;

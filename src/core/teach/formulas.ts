@@ -131,7 +131,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     for (const g of clockGaps(features)) {
       const v = Float64Array.from(at, (i) => g.minutes[rows[i]] ?? NaN);
       if (v.some(Number.isNaN)) continue;
-      base.push({ expr: g.expr, v, cost: 2.6, simple: true }, { expr: g.expr.replace("minutes", "hours"), v: v.map((x) => x / 60), cost: 2.5, simple: true });
+      base.push({ expr: g.expr, v, cost: 2.6, simple: true }, { expr: g.expr.replaceAll("minutes_between", "hours_between"), v: v.map((x) => x / 60), cost: 2.5, simple: true });
     }
     // Time worked once the break is taken off.
     for (const g of clockGaps(features).slice(0, 3))
@@ -140,6 +140,13 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
         if (v.some(Number.isNaN)) continue;
         base.push({ expr: `(${g.expr} - ${f.expr})`, v, cost: 2.9, simple: true }, { expr: `((${g.expr} - ${f.expr}) / 60)`, v: v.map((x) => x / 60), cost: 2.7, simple: true });
       }
+    // "Each hour or part of an hour", "every started day".
+    if (/\bpart (?:of|hour|day)|\bstarted\b|\bround(?:ed|ing)? up\b|\bor part\b/i.test(hint.text))
+      for (const b of base.filter((x) => /(?:minutes|days|hours)_between\(|minutes/i.test(x.expr)).slice(0, 8))
+        for (const n of /hour/i.test(hint.text) ? [60] : [1, 7]) {
+          const v = b.v.map((x) => Math.ceil(x / n - 1e-9));
+          if (v.some((x) => x !== v[0])) base.push({ expr: `ceil(${b.expr}${n > 1 ? ` / ${n}` : ""})`, v, cost: b.cost + 0.4, simple: true });
+        }
     // Whole-table totals, for shares.
     const totals: Num[] = [];
     for (const { f, nums } of mapped.slice(0, 40)) {
@@ -331,13 +338,13 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     /** "Food is capped at 30": a limit that holds for one kind of row, or for all of them. */
     function capped() {
       if (!spread || holes) return;
-      for (const e of top.slice(0, 8))
-        for (const n of hint.numbers)
+      for (const e of [...top.slice(0, 8), ...base.filter((b) => !top.slice(0, 8).includes(b) && /_between\(/.test(b.expr)).slice(0, 8)])
+        for (const n of new Set([...hint.numbers, 0]))
           for (const [fn, g] of [["least", Math.min], ["greatest", Math.max]] as const) {
             const v = e.v.map((x) => g(x, n));
             const held = [...v.keys()].filter((i) => Math.abs(v[i] - e.v[i]) > half);
             const met = held.filter((i) => Math.abs(yv[i] - v[i]) <= half);
-            if (!met.length || n <= 0) continue;
+            if (!met.length || n < 0 || (n === 0 && fn === "least")) continue;
             const inner = e.simple ? `num(${e.expr})` : e.expr;
             if (met.length === held.length) check({ expr: `${fn}(${inner}, ${n})`, v, cost: e.cost + 2, simple: true });
             for (const f of features) {
@@ -477,10 +484,11 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       }
       // "Adults 48, children 24, and 5 more by phone."
       const kindly = features.filter((f) => f.column && !f.nums && !f.days).map((f) => ({ f, kinds: [...new Set(rows.map((r) => f.keys[r]))] })).filter((q) => q.kinds.length > 1 && q.kinds.length < 4 && !q.kinds.includes("") && q.kinds.every((x) => rows.filter((r) => q.f.keys[r] === x).length > 1));
+      const along = [...cols.slice(0, 7), ...base.filter((b) => !cols.slice(0, 7).includes(b) && /_between\(/.test(b.expr) && b.v.some((x) => x !== b.v[0])).slice(0, 8)];
       for (const { f, kinds } of kindly)
-        for (let a = 0; a < Math.min(7, cols.length); a++)
-          for (let b = a; b < Math.min(7, cols.length); b++) {
-            const set = a === b ? [cols[a]] : [cols[a], cols[b]];
+        for (let a = 0; a < along.length; a++)
+          for (let b = a; b < (a < 7 ? Math.min(7, along.length) : a + 1); b++) {
+            const set = a === b ? [along[a]] : [along[a], along[b]];
             if (k < set.length + kinds.length + 2) continue;
             const cs = rates([...set.map((s) => s.v), ...kinds.map((q) => Float64Array.from(rows, (r) => (f.keys[r] === q ? 1 : 0)))], yv, half);
             if (!cs || cs.slice(0, set.length).some((c) => c <= 0) || cs.some((c) => weight(c) > (hint.numbers.has(Math.abs(c)) ? 6 : 2))) continue;

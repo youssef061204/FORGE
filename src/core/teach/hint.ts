@@ -15,7 +15,7 @@ export function hintFrom(text: string): Hint {
   // "Two weeks" in a file of dates is 14 days.
   const spans = text.replace(/\b(\d+|one|two|three|four|six|eight) weeks?\b(?! (?:old|number))/gi, (all, n: string) => { const k = COUNT_WORDS[n.toLowerCase()] ?? Number(n); return `${k * 7} days`; }).replace(/\b((?:more|less|older|longer|over|under|within|past|last|next|least)(?: than)?(?: the)?) (?:an? |one )?(week|month|year)\b(?! of)/gi, (all, lead: string, u: string) => (/\b(?:past|last|next)$/i.test(lead) || (/\bthe$/i.test(lead) && !/within/i.test(lead)) || !/ (?:an?|one) \w+$/i.test(all) ? all : `${lead} ${({ week: 7, month: 30, year: 365 } as Record<string, number>)[u.toLowerCase()]} days`)).replace(/\ba fortnight\b/gi, "14 days").replace(/\bhalf an hour\b/gi, "30 minutes");
   // File names and date patterns aren't conditions.
-  const t = spans.replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b\d{1,2}:\d\d\b/gi, " ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
+  const t = spans.replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b\d{1,2}:\d\d\b/gi, " ").replace(/\b(like|such as|for example|for instance|e\.g\.)\s*:\s*[^\n]*?(?=\.\s+[A-Z]|$)/gi, "$1 ").replace(/\b(like|such as|e\.g\.|for example) [^\s]*\d[^\s]*/gi, "$1 ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
   const numbers = new Set<number>();
   for (const m of t.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const n = Number(m[0].replaceAll(",", ""));
@@ -79,7 +79,7 @@ export function readAgainst(hint: Hint, columns: { name: string; values: string[
     const yes = different.find((v) => /^(yes|true|y)$/.test(v));
     if (!yes || different.length > 3 || !different.every((v) => /^(yes|no|true|false|y|n|)$/.test(v))) continue;
     const name = plainWords(c.name).filter((w) => !/^(is|has|was)$/.test(w)).join(" ");
-    if (name && spoken.includes(` ${name} `) && !new RegExp(` (not|un|non|without|no) ${name} `).test(spoken)) values.add(`${c.name}=${yes}`);
+    if (name && [name, `${name}s`, `${name}es`].some((w) => spoken.includes(` ${w} `)) && !new RegExp(` (not|un|non|without|no) ${name} `).test(spoken)) values.add(`${c.name}=${yes}`);
   }
   // Which column each number in the sentence stands beside.
   const near = new Map<number, Set<string>>();
@@ -118,7 +118,7 @@ export function readAgainst(hint: Hint, columns: { name: string; values: string[
     const w = v.split("=").at(-1)!.replace(/[^\w ]/g, ".");
     if (new RegExp(`(?:\\b(?:not|except|excluding|without|ignor\\w*|other than|apart from|leave out|leaving out|skip\\w*|never|no)|n't)(?: (?:the|any|for|been|count|counting|include|including|yet|from|in|those|ones|that|are|were|marked|as|a))* \\(?${w}|${w}\\w*(?: \\w+){0,3} (?:don't|doesn't|do not|does not|aren't|isn't) (?:count|matter|included?)`).test(low)) not.add(v);
   }
-  return { ...hint, not, near, values, allColumns: [...new Set(columns.map((c) => c.name))], columns: columns.map((c) => c.name).filter((n) => spoken.includes(` ${plainWords(n).join(" ")} `)) };
+  return { ...hint, not, near, values, allColumns: [...new Set(columns.map((c) => c.name))], columns: columns.map((c) => c.name).filter((n) => { const w = plainWords(n).join(" "); return spoken.includes(` ${w} `) || (w.length > 3 && (spoken.includes(` ${w}s `) || spoken.includes(` ${w}es `))); }) };
 }
 
 /** Limits written into the report's own labels: "50+", "30-49", "under 30". */
@@ -245,6 +245,8 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
     const plain = e.replace(/(?:round|floor|ceil)\((.*), \d+\)$/, "$1").replace(/'(?:[^'\\]|\\.)*'/g, (q) => {
       const inner = q.slice(1, -1).toLowerCase();
       if (/^[\s\W]*$/.test(inner)) return " ";
+      const time = /^(\d\d):(\d\d)$/.exec(inner);
+      if (time && new RegExp(`(?<!\\d)(?:${Number(time[1])}|${time[1]}|${Number(time[1]) % 12 || 12})(?::${time[2]}${time[2] === "00" ? "|(?!:?\\d)" : ""})`).test(hint.clock ?? hint.text)) return " ";
       if (/^\d{4}-\d{2}-\d{2}/.test(inner)) return hint.text.includes(inner.slice(0, 10)) || /\b(january|february|march|april|may|june|july|august|september|october|november|december|quarter|year|since)\b|\b20\d\d\b(?!-)/i.test(hint.text) ? " " : ((d += 1.2), " ");
       const parts = inner.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
       if (!parts.every((w) => hint.words.has(w) || [...hint.words].some((h) => h.length > 3 && (w.startsWith(h.slice(0, -1)) || h.startsWith(w.slice(0, -1)))))) d += 1.3;

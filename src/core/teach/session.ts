@@ -55,9 +55,12 @@ function unsaid(s: Session): { column: string; places: number }[] {
 }
 /** Rules first; then, if nothing else is open, how to write the figures. */
 function ask(s: Session): Question | undefined {
+  const doubt = unsaid(s);
+  // After a few questions about the rule, the way figures are written deserves one before patience runs out.
+  const late = s.asked >= 3 && doubt.length ? styleQuestion(s.lessons[0], doubt, s.inputs, schemasOf(s.inputs), { now: s.now, seed: s.asked + 1 }) : undefined;
+  if (late) return late;
   const q = rule(s);
   if (q) return q;
-  const doubt = unsaid(s);
   return doubt.length ? styleQuestion(s.lessons[0], doubt, s.inputs, schemasOf(s.inputs), { now: s.now, seed: s.asked + 1 }) : undefined;
 }
 

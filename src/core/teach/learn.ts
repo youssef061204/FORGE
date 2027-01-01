@@ -824,7 +824,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         if (a !== b && b !== c && a !== c) items.push({ expr: `${a.expr} * (${b.expr} - ${c.expr})`, values: a.nums!.map((x, i) => (x === null || b.nums![i] === null || c.nums![i] === null ? null : x * (b.nums![i]! - c.nums![i]!))), cost: 3.3 });
   const days = raw.filter((f) => f.days && f.column).slice(0, 4);
   for (const a of days) for (const b of days) if (a !== b) items.push({ expr: `days_between(${a.expr}, ${b.expr})`, values: a.days!.map((x, i) => (x === null || b.days![i] === null ? null : b.days![i]! - x)), cost: 2.8 });
-  for (const g of clockGaps(raw)) items.unshift({ expr: g.expr.replace("minutes", "hours"), values: g.minutes.map((x) => (x === null ? null : x / 60)), cost: 2.6 }, { expr: g.expr, values: g.minutes, cost: 2.7 });
+  for (const g of clockGaps(raw)) items.unshift({ expr: g.expr.replaceAll("minutes_between", "hours_between"), values: g.minutes.map((x) => (x === null ? null : x / 60)), cost: 2.6 }, { expr: g.expr, values: g.minutes, cost: 2.7 });
   const some = (rows: number[], v: (number | null)[]) => rows.map((i) => v[i]).filter((x): x is number => x !== null);
   const aggs: Agg[] = [{ expr: "count()", fn: "count", of: "", cost: 1.2, run: (rows) => rows.length }];
   for (const it of items.sort((a, b) => a.cost - b.cost).slice(0, 120)) {
@@ -871,7 +871,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
     if (conditions) return conditions;
     const list = atomsFor([...raw, ...all.filter((f) => /^(month_key|year|weekday|month)\(/.test(f.expr))], whole, hint);
     // How late, how long: a limit on the time between two columns.
-    const gaps = pairFeatures(raw).filter((f) => /^(days|minutes)_between/.test(f.expr));
+    const gaps = pairFeatures(raw).filter((f) => /^\(?(days|minutes)_between/.test(f.expr));
     for (const f of [...raw.filter((x) => x.nums && x.column && !isCode(x)), ...gaps]) {
       const vs = [...new Set(f.nums!.filter((x): x is number => x !== null))].sort((a, b) => a - b);
       const marks = new Set<number>([0, ...hint.numbers, ...(vs.length <= 25 ? vs : [])]);
@@ -1153,9 +1153,15 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
       const figures = want.keys[probe].map((k) => (k.startsWith("#") ? Number(k.slice(1)) : NaN));
       const half = 0.5 * 10 ** -digitsOf(probe) + 1e-9;
       const shares = list.filter((c) => c.cost < 4 && /==|is_empty|> |< /.test(c.expr)).slice(0, 40);
+      // "Bees" and "Owls" as headings: a count of the rows with that value.
+      const pivots = list.filter((c) => / == '/.test(c.expr) && norm(/'([^']*)'/.exec(c.expr)?.[1] ?? "") === norm(want.columns[probe])).slice(0, 2);
       const good = (bits: Uint32Array) => {
         const g = narrowed(whole, bits);
         if (!g.get(wantKey[bySize[0]]).length) return false;
+        for (const c of pivots) {
+          const cell = narrowed(whole, bits.map((x, i) => x & c.bits[i]));
+          if (want.keys[probe].some((k) => k !== "#0") && probes.some((a) => (a.fn === "count" || a.fn === "sum") && matches(a, cell, probe)) && wantKey.every((k) => g.get(k).length)) return true;
+        }
         if (probes.some((a) => matches(a, g, probe))) return wantKey.every((k) => g.get(k).length);
         if (!wantKey.every((k) => g.get(k).length)) return false;
         if (figures.some(Number.isNaN) || figures.length < 2) return false;

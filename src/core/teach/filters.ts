@@ -208,7 +208,7 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
         add(`${wrap} ${op} ${show(t)}`, (j) => xs[j] !== null && g(xs[j]!), cost + c + plain, f.expr, plain < 0 || (t === 0 && !f.column));
       };
       // The sentence's own numbers, whether or not a row in this file sits near them.
-      if (!day && f.cost < 3 && (f.column ? !isCode(f) : /^(days_|minutes_|hours_)|[*-]/.test(f.expr)))
+      if (!day && f.cost < 3 && (f.column ? !isCode(f) : /^\(?(days_|minutes_|hours_)|[*-]/.test(f.expr)))
         for (const h of hint.numbers)
           if (!f.column || /^zq\d/.test(f.column) || !hint.near?.has(h) || hint.near.get(h)!.has(f.column)) for (const t of f.column ? [h] : [h, -h, 0])
             for (const op of hint.strict === true ? [">", "<"] : hint.strict === false ? [">=", "<="] : [">=", "<=", ">", "<"]) test(op, t, 2.8);
@@ -296,6 +296,13 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
         const [up, down] = [limit(clock, true), limit(clock, false)];
         if (up !== undefined) edge(present.filter((x) => x < up).at(-1) ?? 0, up);
         if (down !== undefined) edge(down, present.find((x) => x > down) ?? 1440);
+        // "Between 7:00 and 9:00", "from 6pm to 8pm".
+        const pair = /\b(?:between|from) (\d{1,2}(?::\d\d)? ?(?:am|pm)?|midnight|noon) (?:and|to|until|till) (\d{1,2}(?::\d\d)? ?(?:am|pm)?|midnight|noon)\b/i.exec(hint.clock ?? hint.text);
+        if (pair) {
+          const read = (s: string, other: string) => { const m = /(\d{1,2})(?::(\d\d))? ?(am|pm)?/i.exec(s); if (!m) return /noon/i.test(s) ? 720 : 0; const half = m[3] ?? /(am|pm)/i.exec(other)?.[1]; return half ? (Number(m[1]) % 12) * 60 + Number(m[2] ?? 0) + (/pm/i.test(half) ? 720 : 0) : Number(m[1]) * 60 + Number(m[2] ?? 0); };
+          const [lo, hi] = [read(pair[1], pair[2]), read(pair[2], pair[1])];
+          if (lo < hi && hi <= 1440 && /:|am|pm|noon|midnight/i.test(pair[1] + pair[2])) for (const op of ["<=", "<"]) add(`(${f.expr} >= ${show(lo)} and ${f.expr} ${op} ${show(hi)})`, (j) => clock[j] !== null && clock[j]! >= lo && (op === "<" ? clock[j]! < hi : clock[j]! <= hi), op === "<" ? 1.3 : 1.2, f.expr, true);
+        }
         for (const t of marks)
           for (const op of ["<", ">=", "<=", ">"]) {
             const g = (x: number) => (op === "<" ? x < t : op === ">=" ? x >= t : op === "<=" ? x <= t : x > t);
