@@ -141,7 +141,7 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
     if (!read) {
       const raw = [...columnFeatures(view.table)];
       raw.push(...clockFeatures(raw, now));
-      readings.set(view, (read = { raw, all: [...raw, ...derived(raw), ...(want.rows >= view.table.rows.length - 1 && want.rows > 1 ? alongRows(raw) : []), ...spelledDates(raw, spelled), ...bands(want, raw), ...saidGroups(want, raw, hint.text)] }));
+      readings.set(view, (read = { raw, all: [...raw, ...derived(raw), ...(want.rows >= view.table.rows.length - 1 && want.rows > 1 ? alongRows(raw) : []), ...spelledDates(raw, spelled), ...bands(want, raw), ...saidGroups(want, raw, hint.text), ...pairedNames(want, raw)] }));
     }
     const { raw, all } = read;
     const n = view.table.rows.length;
@@ -210,6 +210,34 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
   }
   lessons.sort((a, b) => a.cost - b.cost);
   return { lessons: lessons.slice(0, options.keep ?? 12), tried, ms: Date.now() - started };
+}
+
+/** "Oslo > Faro": a group named from two columns. */
+function pairedNames(want: Report, raw: Feature[]): Feature[] {
+  const out: Feature[] = [];
+  const texts = raw.filter((f) => f.column && !f.days && new Set(f.keys).size > 1 && f.values.every((v) => v !== null && v !== "")).slice(0, 12);
+  for (const values of want.values) {
+    const first = values[0];
+    if (typeof first !== "string" || !values.every((v) => typeof v === "string") || first.length > 80) continue;
+    const given = new Set(values);
+    for (const a of texts)
+      for (const b of texts) {
+        if (a === b) continue;
+        const seps = new Set<string>();
+        a.values.forEach((x, i) => {
+          const [p, q] = [String(x), String(b.values[i])];
+          if (first.length > p.length + q.length && first.length - p.length - q.length < 6 && first.startsWith(p) && first.endsWith(q)) seps.add(first.slice(p.length, first.length - q.length));
+        });
+        for (const sep of [...seps].slice(0, 2)) {
+          if (/[\p{L}\p{N}]/u.test(sep) && !/^ .* $/.test(sep)) continue;
+          const vs = a.values.map((x, i) => `${x}${sep}${b.values[i]}`);
+          const has = new Set(vs);
+          if (![...given].every((v) => has.has(v as string))) continue;
+          out.push(feature(`concat(${a.expr}, ${quoteText(sep)}, ${b.expr})`, vs, 1.8));
+        }
+      }
+  }
+  return out;
 }
 
 /** "A from 80, B from 65": bands the sentence spells out, for reports with one line for each. */
@@ -860,7 +888,9 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
     return { get };
   };
   const wordFor = (name: string) => AGG_WORDS.find(([re]) => re.test(name))?.[1];
-  const aggCost = (a: Agg, name: string) => a.cost + (wordFor(name) === a.fn ? -0.6 : 0) + nameBonus(name, a.of) * 0.7;
+  // The biggest of something is always asked for by name; a count that happens to equal it isn't.
+  const extremes = !hint.text || /\b(most|max\w*|min\w*|median|typical|middle|\w{3,}est|best|worst|last|first|least|top|peak|since|until|from|up to)\b/i.test(hint.text);
+  const aggCost = (a: Agg, name: string) => a.cost + (wordFor(name) === a.fn ? -0.6 : !extremes && /^(max|min|median)$/.test(a.fn) ? 1.2 : 0) + nameBonus(name, a.of) * 0.7;
 
   /** "18 an hour, 24 for nights", "3 for a win and 1 for a draw": a rate for each kind of row, added up. */
   const kinds = [
@@ -939,7 +969,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         const groups = where ? group(keys, (i) => has(where.bits, i)) : whole;
         if (!wantKey.every((k) => groups.has(k))) return false;
         const direct = new Map<number, Agg[]>();
-        for (const j of rest) direct.set(j, aggs.filter((a) => matches(a, groups, j)).sort((a, b) => aggCost(a, want.columns[j]) - aggCost(b, want.columns[j])).slice(0, 2));
+        for (const j of rest) direct.set(j, aggs.filter((a) => !(a.fn === "count_distinct" && keys.some((k) => k.column === a.of)) && matches(a, groups, j)).sort((a, b) => aggCost(a, want.columns[j]) - aggCost(b, want.columns[j])).slice(0, 2));
         const open = rest.filter((j) => !direct.get(j)!.length);
         if (where && !sure && open.length === rest.length && rest.length) return false;
         // A table with one row per group, holding whatever might explain the report.
@@ -964,16 +994,20 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         };
         if (open.length && open.length < rest.length) early = emit(explainRows(want, [...local], order.length, { hint, forced: new Map(js.map((j, d) => [j, local[d]])), grouped: true, keep: 8, deadline, quick: true }).filter((p) => p.cost < want.columns.length * 4 && !open.some((j) => /\bif\(|running_total|previous\(/.test(p.columns[j].expr) || [...p.columns[j].expr.matchAll(/round\(.*[*\/] (\d+(?:\.\d+)?)/g)].some((m) => ![100, 60, 1000, 24].includes(Number(m[1])) && !hint.numbers.has(Number(m[1]))))));
         // "How many of those are high priority": a figure the sentence ties to a value may match a plain count by luck.
-        const spoken = (hint.values?.size && rest.length > 1) || want.rows === 1 ? rest.filter((j) => !direct.get(j)!.some((a) => nameBonus(want.columns[j], a.of) < 0 || a.cost < 1.3)) : open;
+        const spoken = (hint.values?.size && rest.length > 1) || want.rows === 1 ? rest.filter((j) => !direct.get(j)!.some((a) => nameBonus(want.columns[j], a.of) < 0 || a.cost < 1.3)) : rest.filter((j) => open.includes(j) || (direct.get(j)!.every((a) => aggCost(a, want.columns[j]) > 2.7)));
         const look = early ? spoken.filter((j) => !open.includes(j)) : spoken;
         if (look.length) {
           // Totals of only some rows, one column at a time: "paid", "late".
           const still: number[] = [];
+          const heavy = aggs.filter((a) => a.fn === "sum" && a.cost < 3.3 && !/ - | \+ /.test(a.expr)).slice(0, 10).map((a) => ({ a, all: wantKey.map((k) => a.run(groups.get(k)!) as number) }));
           let common: Atom[] | undefined;
           for (const j of look) {
             const hits: { agg: Agg; cost: number; cond?: Atom }[] = [];
             const asked = norm(want.columns[j]);
             const D = digitsOf(j);
+            // Only a column of figures up to 100 can be a percentage, and only an open one is worth the time.
+            const shown = want.keys[j].filter((k) => k !== UNSURE).map((k) => (k.startsWith("#") ? Number(k.slice(1)) : NaN));
+            const share = !open.includes(j) || new Set(shown).size < 2 || !shown.every((x) => x >= 0 && x <= 100) ? 0 : shown.every((x) => x <= 1) ? 1 : 100;
             if (Date.now() < deadline && (!where || where.cost < 4 || sure))
               for (const c of allConditions()) {
                 if (c.cost > 5 || hits.length > 12) break;
@@ -994,9 +1028,15 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
                   if (a.expr.includes("is_empty") || a.cost > 3.2) continue;
                   if (!matches(a, part, j)) continue;
                   const body = a.fn === "count" ? "1" : a.expr.slice(4, -1);
-                  hits.push({ agg: { expr: `sum(if(${c.expr}, ${body}, 0))`, fn: "sum", of: a.of, cost: a.cost + c.cost, run: (rows) => a.run(rows.filter((i) => has(c.bits, i))) }, cost: a.cost + c.cost + 0.5 + named, cond: c });
+                  hits.push({ agg: { expr: `sum(if(${c.expr}, ${body}, 0))`, fn: "sum", of: a.of, cost: a.cost + c.cost, run: (rows) => a.run(rows.filter((i) => has(c.bits, i))) }, cost: a.cost + c.cost + 0.5 + named - (a.fn === "count" && /\b(how many|number of)\b/i.test(hint.text) ? 1 : 0), cond: c });
                   break;
                 }
+                // The share of a group's amount that meets a condition.
+                if (c.cost < 4 && share)
+                  for (const { a, all } of heavy) {
+                    if (!bySize.every((i) => want.keys[j][i] === UNSURE || (all[i] !== 0 && want.keys[j][i] === cellKey(roundTo((share * (a.run(part.get(wantKey[i])) as number)) / all[i], D))))) continue;
+                    hits.push({ agg: { expr: `round(sum(if(${c.expr}, ${a.expr.slice(4, -1)}, 0)) / ${a.expr}${share === 100 ? " * 100" : ""}, ${D})`, fn: "mean", of: "", cost: 3.4 + c.cost, run: (rows) => roundTo((share * (a.run(rows.filter((i) => has(c.bits, i))) as number)) / ((a.run(rows) as number) || NaN), D) }, cost: 1.6 + a.cost * 0.5 + c.cost + named });
+                  }
                 // The share of a group's rows that meet a condition.
                 for (const scale of [100, 1]) {
                   const rate = (rows: number[]) => (scale * rows.filter((i) => has(c.bits, i)).length) / rows.length;

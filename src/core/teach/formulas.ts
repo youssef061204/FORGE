@@ -7,7 +7,7 @@ import type { Json } from "../table";
 import { cellKey, clockGaps, numbersOf, daysOf, feature, type Feature } from "./features";
 import { atomsFor, learnFilter, upward } from "./filters";
 import { rates, weight } from "./solve";
-import { saidBands, type Hint } from "./hint";
+import { saidBands, unitsIn, type Hint } from "./hint";
 
 export type Formula = { expr: string; cost: number; /** set when a whole column is copied */ column?: string };
 type Num = { expr: string; v: Float64Array; cost: number; simple: boolean };
@@ -133,6 +133,13 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       if (v.some(Number.isNaN)) continue;
       base.push({ expr: g.expr, v, cost: 2.6, simple: true }, { expr: g.expr.replace("minutes", "hours"), v: v.map((x) => x / 60), cost: 2.5, simple: true });
     }
+    // Time worked once the break is taken off.
+    for (const g of clockGaps(features).slice(0, 3))
+      for (const f of features.filter((x) => x.column && x.nums && /break|unpaid|lunch|pause|rest|idle|stop/i.test(x.column)).slice(0, 2)) {
+        const v = Float64Array.from(at, (i) => (g.minutes[rows[i]] ?? NaN) - (f.nums![rows[i]] ?? NaN));
+        if (v.some(Number.isNaN)) continue;
+        base.push({ expr: `(${g.expr} - ${f.expr})`, v, cost: 2.9, simple: true }, { expr: `((${g.expr} - ${f.expr}) / 60)`, v: v.map((x) => x / 60), cost: 2.7, simple: true });
+      }
     // Whole-table totals, for shares.
     const totals: Num[] = [];
     for (const { f, nums } of mapped.slice(0, 40)) {
@@ -264,6 +271,15 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     if (found.length && Math.min(...found.map((f) => f.cost)) < 7.5) return;
     if (k > (quick ? 3 : 1) && k <= MAX_TRIPLE_ROWS) {
       const small = top.slice(0, 12);
+      const sizes = base.filter((b) => /^[\w`. ]+$/.test(b.expr) && b.v.some((x) => x !== b.v[0])).slice(0, 7);
+      for (let a = 0; a < sizes.length; a++)
+        for (let b = a + 1; b < sizes.length; b++)
+          for (let c = b + 1; c < sizes.length; c++) {
+            const e: Num = { expr: `${sizes[a].expr} * ${sizes[b].expr} * ${sizes[c].expr}`, v: sizes[a].v.map((x, i) => x * sizes[b].v[i] * sizes[c].v[i]), cost: sizes[a].cost + sizes[b].cost + sizes[c].cost + 1.2, simple: false };
+            check(e);
+            for (const n of [1e6, 1e3, 1e9, 100, 1e4]) check({ expr: `${e.expr} / ${n}`, v: e.v.map((x) => x / n), cost: e.cost + 1.2, simple: false });
+            scaled(e);
+          }
       const firsts = pairs.filter((p) => !/sum\(|mean\(|max\(/.test(p.expr)).sort((a, b) => a.cost - b.cost).slice(0, 700);
       const near = (x: number) => Math.abs(x - yv[0]) <= half;
       for (const p of firsts)
@@ -453,7 +469,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
         if (!f.column || f.nums || f.days) continue;
         const kinds = [...new Set(rows.map((r) => f.keys[r]))];
         if (kinds.length < 2 || kinds.length > 6 || kinds.includes("") || k < kinds.length) continue;
-        for (const by of [undefined, ...cols.slice(0, 6)]) {
+        for (const by of [undefined, ...cols.slice(0, 6), ...base.filter((b) => !cols.slice(0, 6).includes(b) && /_between\(/.test(b.expr) && b.v.some((x) => x !== b.v[0]))]) {
           const split = kinds.map((q) => Float64Array.from(rows, (r, i) => (f.keys[r] === q ? (by ? by.v[i] : 1) : 0)));
           const cs = rates(split, yv, half);
           // One row for each kind proves nothing, unless the sentence gives those very rates.
@@ -669,10 +685,12 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     const labels = bands.map((b) => same.get(norm(b.label)) ?? b.label);
     for (const f of features) {
       if (!f.nums || f.test) continue;
-      const which = (x: number) => { const i = bands.findIndex((b) => b.to !== undefined && (b.op === "<" ? x < b.to : x <= b.to)); return labels[i < 0 ? labels.length - 1 : i]; };
+      for (const unit of unitsIn(hint.text)) {
+      const which = (x: number) => { const i = bands.findIndex((b) => b.to !== undefined && (b.op === "<" ? x < b.to * unit : x <= b.to * unit)); return labels[i < 0 ? labels.length - 1 : i]; };
       if (!rows.every((r, i) => f.nums![r] !== null && which(f.nums![r]!) === String(target[i]))) continue;
       const e = f.column && f.expr === printName(f.column) ? `num(${f.expr})` : f.expr;
-      push(`${bands.slice(0, -1).map((b, i) => `if(${e} ${b.op} ${b.to}, ${quoteText(labels[i])}, `).join("")}${quoteText(labels.at(-1)!)}${")".repeat(bands.length - 1)}`, 1.2 + f.cost + 0.4 * bands.length);
+      push(`${bands.slice(0, -1).map((b, i) => `if(${e} ${b.op} ${b.to! * unit}, ${quoteText(labels[i])}, `).join("")}${quoteText(labels.at(-1)!)}${")".repeat(bands.length - 1)}`, 1.2 + f.cost + 0.4 * bands.length + (unit === 1 ? 0 : 0.5));
+      }
     }
   }
 

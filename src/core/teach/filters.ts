@@ -2,7 +2,7 @@
 import { dayText } from "../recipe/values";
 import { quoteText } from "../recipe/expr";
 import { clockOf, type Feature } from "./features";
-import { NO_HINT, type Hint } from "./hint";
+import { NO_HINT, unitsIn, type Hint } from "./hint";
 
 
 /** A yes/no test on every row, packed 32 rows to a word. */
@@ -136,6 +136,26 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
       if (r.out) add(`(${e} < ${r.from} or ${e} > ${r.to})`, (j) => v[j] !== null && (v[j]! < r.from || v[j]! > r.to), 2 + 0.4 * (f.cost - 1), f.expr, true);
       else add(`(${e} >= ${r.from} and ${e} <= ${r.to})`, (j) => v[j] !== null && v[j]! >= r.from && v[j]! <= r.to, 2 + 0.4 * (f.cost - 1), f.expr, true);
     }
+  // One column against another.
+  const nums = features.filter((f) => f.nums && f.column).slice(0, 14);
+  const days = features.filter((f) => f.days && f.column).slice(0, 8);
+  const texts = features.filter((f) => !f.nums && !f.days && f.column).slice(0, 12);
+  for (const [set, wrap, val] of [[nums, (f: Feature) => `num(${f.expr})`, (f: Feature) => f.nums!], [days, (f: Feature) => f.expr, (f: Feature) => f.days!]] as const)
+    for (let a = 0; a < set.length; a++)
+      for (let b = 0; b < set.length; b++) {
+        if (a === b) continue;
+        const [x, y] = [val(set[a]), val(set[b])];
+        const both = (g: (p: number, q: number) => boolean) => (j: number) => x[j] !== null && y[j] !== null && g(x[j]!, y[j]!);
+        add(`${wrap(set[a])} > ${wrap(set[b])}`, both((p, q) => p > q), 3.2, set[a].expr);
+        add(`${wrap(set[a])} >= ${wrap(set[b])}`, both((p, q) => p >= q), 3.3, set[a].expr);
+        if (a < b) add(`${wrap(set[a])} == ${wrap(set[b])}`, both((p, q) => p === q), 3.6, set[a].expr);
+        if (a < b) add(`${wrap(set[a])} != ${wrap(set[b])}`, both((p, q) => p !== q), 3.6, set[a].expr);
+      }
+  for (let a = 0; a < texts.length; a++)
+    for (let b = a + 1; b < texts.length; b++) {
+      add(`${texts[a].expr} == ${texts[b].expr}`, (j) => texts[a].keys[j] === texts[b].keys[j], 3.6, texts[a].expr);
+      add(`${texts[a].expr} != ${texts[b].expr}`, (j) => texts[a].keys[j] !== texts[b].keys[j], 3.6, texts[a].expr);
+    }
   for (const f of features) {
     const c = f.cost - 1;
     if (f.test) {
@@ -191,6 +211,10 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
         for (const h of hint.numbers)
           if (!f.column || /^zq\d/.test(f.column) || !hint.near?.has(h) || hint.near.get(h)!.has(f.column)) for (const t of f.column ? [h] : [h, -h, 0])
             for (const op of hint.strict === true ? [">", "<"] : hint.strict === false ? [">=", "<="] : [">=", "<=", ">", "<"]) test(op, t, 2.8);
+      // "Over ten minutes", of a column in seconds.
+      if (!day && f.column && !isCode(f))
+        for (const u of unitsIn(hint.text).slice(1))
+          for (const [h, ops] of hint.limits ?? []) if (present.length && h > 0 && h * u < present.at(-1)! && h * u > present[0]) for (const op of ops) test(op, h * u, 2.6);
       if (/^hour\(/.test(f.expr)) for (const t of clockTimes(hint.clock ?? hint.text)) if (t % 60 === 0) for (const op of [">=", "<"]) add(`${wrap} ${op} ${t / 60}`, (j) => xs[j] !== null && (op === ">=" ? xs[j]! >= t / 60 : xs[j]! < t / 60), 1.5, f.expr, true);
       if (/^days_until/.test(f.expr)) {
         const calm = hint.window ? 1.6 : 1.8;
@@ -296,26 +320,6 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
     }
   }
 
-  // One column against another.
-  const nums = features.filter((f) => f.nums && f.column).slice(0, 14);
-  const days = features.filter((f) => f.days && f.column).slice(0, 8);
-  const texts = features.filter((f) => !f.nums && !f.days && f.column).slice(0, 12);
-  for (const [set, wrap, val] of [[nums, (f: Feature) => `num(${f.expr})`, (f: Feature) => f.nums!], [days, (f: Feature) => f.expr, (f: Feature) => f.days!]] as const)
-    for (let a = 0; a < set.length; a++)
-      for (let b = 0; b < set.length; b++) {
-        if (a === b) continue;
-        const [x, y] = [val(set[a]), val(set[b])];
-        const both = (g: (p: number, q: number) => boolean) => (j: number) => x[j] !== null && y[j] !== null && g(x[j]!, y[j]!);
-        add(`${wrap(set[a])} > ${wrap(set[b])}`, both((p, q) => p > q), 3.2, set[a].expr);
-        add(`${wrap(set[a])} >= ${wrap(set[b])}`, both((p, q) => p >= q), 3.3, set[a].expr);
-        if (a < b) add(`${wrap(set[a])} == ${wrap(set[b])}`, both((p, q) => p === q), 3.6, set[a].expr);
-        if (a < b) add(`${wrap(set[a])} != ${wrap(set[b])}`, both((p, q) => p !== q), 3.6, set[a].expr);
-      }
-  for (let a = 0; a < texts.length; a++)
-    for (let b = a + 1; b < texts.length; b++) {
-      add(`${texts[a].expr} == ${texts[b].expr}`, (j) => texts[a].keys[j] === texts[b].keys[j], 3.6, texts[a].expr);
-      add(`${texts[a].expr} != ${texts[b].expr}`, (j) => texts[a].keys[j] !== texts[b].keys[j], 3.6, texts[a].expr);
-    }
   return out.sort((a, b) => a.cost - b.cost);
 }
 

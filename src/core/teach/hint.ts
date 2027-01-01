@@ -6,6 +6,9 @@ export const NO_HINT: Hint = { text: "", numbers: new Set(), words: new Set() };
 
 const COUNT_WORDS: Record<string, number> = { once: 1, twice: 2, thrice: 3, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12, twenty: 20 };
 
+/** "Over ten minutes" as "over 10 minutes". */
+const inDigits = (s: string) => s.replace(/\b(two|three|four|five|six|seven|eight|nine|ten|twenty)\b/gi, (w) => String(COUNT_WORDS[w.toLowerCase()]));
+
 export function hintFrom(text: string): Hint {
   // 200k is 200000, 1.5m is 1500000.
   text = text.replace(/\b(\d+(?:\.\d+)?) ?(k|m|thousand|million)\b(?! ?(?:per|\/))/gi, (all, n: string, u: string) => (/^(k|t)/i.test(u) ? String(Number(n) * 1e3) : /million/i.test(u) || Number(n) < 100 && /^m$/.test(u) === false && u === "M" ? String(Number(n) * 1e6) : all));
@@ -25,7 +28,7 @@ export function hintFrom(text: string): Hint {
   const over = /\b(over|above|more than|greater than|longer than|exceed\w*|under|below|less than|fewer than|past|after|before)\b/i.test(t);
   const from = /\b(at least|at most|or more|or less|or higher|or above|minimum|maximum|no more than|no less than|up to|from)\b/i.test(t);
   const places = /\b(one|two|three|\d) decimals?\b|\b(whole|nearest) (number|integer|whole)/i.exec(t);
-  const window = /\b(from today|today (or|through|and|up|until)|next \d+ days|(coming|within) \d+ days|within the next|days from now)/i.test(t) ? "ahead" : /\b(last|past|previous) \d+ days\b/i.test(t) ? "behind" : /\b(overdue|expired|past (its|their|the|due)|before today|in the past|already due|late)\b/i.test(t) ? "past" : undefined;
+  const window = /\b(from today|today (or|through|and|up|until)|next \d+ days|(coming|within) \d+ days|within the next|days from now)/i.test(t) ? "ahead" : /\b(last|past|previous) \d+ days\b/i.test(t) ? "behind" : /\b(overdue|expired|past (its|their|the|due)|no longer|has gone|have gone|has passed|have passed|ran out|run out|lapsed|too late|before today|in the past|already due|late)\b/i.test(t) ? "past" : undefined;
   // "First-choice votes …, winner first": the one that names a direction, or the last one said.
   const firsts = [...t.replace(/\bfirst[ _-](name|day|date|week|time|order|zero|character|letter|digit|\d+)\b/gi, " ").matchAll(/\b((?:\w+[ -]){0,4}?)(first|descending|ascending|high to low|low to high|a to z|alphabetical\w*)\b/ig)];
   const first = firsts.find((m) => m[1] && WAYS.test(m[1])) ?? firsts.at(-1);
@@ -43,7 +46,7 @@ export function hintFrom(text: string): Hint {
     [`(?:at most|no more than|up to|maximum(?: of)?) ${N}`, ["<=", ">"]],
     [`(?<!no )(?:over|above|more than|greater than|longer than|older than|exceed\\w*|beyond) ${N}(?! (?:\\w+ )?or (?:more|less))`, [">", "<="]],
     [`(?<!no )(?:under|below|less than|fewer than|shorter than|younger than) ${N}`, ["<", ">="]],
-  ] as [string, string[]][]) for (const m of t.matchAll(new RegExp(re, "gi"))) mark(m[1], ops);
+  ] as [string, string[]][]) for (const m of inDigits(t).matchAll(new RegExp(re, "gi"))) mark(m[1], ops);
   return {
     text: t,
     clock: text,
@@ -128,6 +131,9 @@ export function labelLimits(labels: string[]): Map<number, Set<string>> {
   return out;
 }
 
+/** How many of the file's units one of the sentence's may be: minutes said, seconds written. */
+export const unitsIn = (text: string): number[] => [1, ...(/\b(minutes?|mins?|hours?|hrs?)\b/i.test(text) ? [60] : []), ...(/\bhours?\b/i.test(text) ? [3600] : []), ...(/\bdays?\b/i.test(text) ? [24] : []), ...(/\b(seconds?|kg|kilos?|kilograms?|km|kilomet\w+|tonnes?|lit\w+|met(?:er|re)s?)\b/i.test(text) ? [1000] : []), ...(/\b(met(?:er|re)s?|pounds?|dollars?|euros?)\b/i.test(text) ? [100] : [])];
+
 export type SaidBand = { label: string; /** where the next band begins */ op?: "<" | "<="; to?: number };
 /** "Under 1 is new, 1 to 2 is regular, 3 or more is veteran"; "pass for 70 or more and fail below". */
 export function saidBands(text: string): SaidBand[] | undefined {
@@ -135,7 +141,7 @@ export function saidBands(text: string): SaidBand[] | undefined {
   const unit = "(?: (?:days?|years?|months?|weeks?|hours?|minutes?|points?|marks?|kg|km|miles?|units?|percent))?";
   const num = (s: string) => Number(s.replaceAll(",", ""));
   const found: { label: string; lo?: number; over?: boolean; hi?: number; under?: boolean; rest?: "low" | "high" | "any" }[] = [];
-  for (const clause of text.replace(/(\d),(?=\d{3})/g, "$1").split(/[,;:.](?!\d)|\band\b(?! (?:over|above|up|under|below|more|older|less))|\bbut\b|\bor\b(?= \w+ (?:if|when|for|over|under|from|at))/i)) {
+  for (const clause of inDigits(text).replace(/(\d),(?=\d{3})/g, "$1").split(/[,;:.](?!\d)|\band\b(?! (?:over|above|up|under|below|more|older|less))|\bbut\b|\bor\b(?= \w+ (?:if|when|for|over|under|from|at))/i)) {
     let hit: Omit<(typeof found)[number], "label"> | undefined;
     let left = clause;
     for (const [re, make] of [
@@ -162,6 +168,9 @@ export function saidBands(text: string): SaidBand[] | undefined {
   }
   if (found.length < 2 || found.length > 8) return undefined;
   const low = found.map((f) => (f.rest === "low" ? -Infinity : f.rest === "high" ? Infinity : f.lo ?? (f.rest ? undefined : -Infinity)));
+  // "Short under 2, medium up to 10": only the lowest of these has no floor.
+  const tops = found.map((f, i) => ({ f, i })).filter(({ f }) => f.lo === undefined && f.hi !== undefined).sort((a, b) => a.f.hi! - b.f.hi!);
+  tops.slice(1).forEach(({ i }, k) => { low[i] = tops[k].f.hi; });
   // "Otherwise" is whichever end nobody else took.
   found.forEach((f, i) => { if (f.rest === "any") low[i] = low.includes(-Infinity) ? Infinity : -Infinity; });
   const order = found.map((f, i) => ({ ...f, at: low[i]! })).sort((a, b) => a.at - b.at);
@@ -184,7 +193,7 @@ const IDEAS: [RegExp, RegExp, number][] = [
   [/\b(percent\w*|share|portion|proportion|%)/i, /sum\(num|\/ 100|\* 100|\bsum\(.*\/|\/.*\bsum\(/, 2],
   [/\bweekends?\b|\bsaturdays? (or|and) sundays?\b/i, /is_weekend/, 3],
   [/\b(from today|today (or|through|and|up|until)|next \d+ days|coming \d+ days|days from now)/i, /days_until\([^)]*\) >= 0|>= today/, 2],
-  [/\b(overdue|past|expired|ago|today|tomorrow|yesterday|from now|upcoming|to come|still|for more than|nobody|next \d+|due|so far)\b/i, /days_until|today\(/, 1.6],
+  [/\b(overdue|past|expired|no longer|has gone|have gone|passed|lapsed|ago|today|tomorrow|yesterday|from now|upcoming|to come|still|for more than|nobody|next \d+|due|so far)\b/i, /days_until|today\(/, 1.6],
   [/\b(day of the month|\d+(st|nd|rd|th))\b/i, /\bday\(/, 2.5],
   [/\bhours?\b|o.clock|\btime of day\b|\b(am|pm)\b/i, /\bhour\(/, 1.5],
   [/\b(this|current|last|previous) (month|week|year)\b/i, /today\(\)/, 2.5],
@@ -243,6 +252,7 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
       const n = Number(m[0]);
       used.add(n);
       if (hint.numbers.has(n) || n === 0 || n === 1 || (n === 100 && /[*/] 100\b/.test(plain))) continue;
+      if (unitsIn(hint.text).some((u) => u > 1 && hint.numbers.has(n / u))) { used.add(n / unitsIn(hint.text).find((u) => u > 1 && hint.numbers.has(n / u))!); continue; }
       // A percentage is often written as a factor.
       if ([...hint.numbers].some((h) => Math.abs(1 + h / 100 - n) < 1e-9 || Math.abs(1 - h / 100 - n) < 1e-9 || Math.abs(h / 100 - n) < 1e-9 || (/thousand/i.test(hint.text) && Math.abs(h / 1000 - n) < 1e-9))) {
         hint.numbers.forEach((h) => used.add(h));

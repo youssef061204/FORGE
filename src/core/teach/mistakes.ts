@@ -57,7 +57,7 @@ export function findMistake(inputs: TeachInput[], report: TeachReport, o: { hint
   for (const s of suspects)
     for (let row = 0; row < n && Date.now() < end; row++) {
       o.onProgress?.(++done, all);
-      const r = learn(inputs, report, { hint: o.hint, now: o.now, budgetMs: 900, keep: 1, unsure: { row, column: s.column } });
+      const r = learn(inputs, report, { hint: o.hint, now: o.now, budgetMs: 1400, keep: 1, unsure: { row, column: s.column } });
       const lesson = r.lessons[0];
       if (!lesson || perColumn(lesson, table.columns.length) > PLAIN || lesson.cost > (o.than ?? Infinity) - 4) continue;
       try {

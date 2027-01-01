@@ -10,7 +10,7 @@ const LABEL = /^\s*(?:grand |sub-?)?\s*(?:totals?|sum|all|overall|altogether)\b/
 /** The report without its total line, if it has one. */
 export function beforeTotal(t: Table): { body: Table; label: string } | undefined {
   const last = t.rows.at(-1);
-  if (!last || t.rows.length < 3 || t.columns.length < 2) return undefined;
+  if (!last || t.rows.length < 2 || t.columns.length < 2) return undefined;
   const words = t.columns.filter((c) => cellKey(last[c] ?? null) !== "" && !cellKey(last[c] ?? null).startsWith("#"));
   const sums = t.columns.filter((c) => cellKey(last[c] ?? null).startsWith("#"));
   if (words.length !== 1 || !sums.length || !LABEL.test(String(last[words[0]])) || t.rows.slice(0, -1).some((r) => LABEL.test(String(r[words[0]] ?? "")))) return undefined;
