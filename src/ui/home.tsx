@@ -129,6 +129,20 @@ export function Home({ showcase }: { showcase: boolean }) {
         </div>
       </section>
 
+      <section className="border-b border-line">
+        <div className="mx-auto grid max-w-[1320px] items-center gap-6 px-4 py-10 sm:px-6 md:grid-cols-[1fr_auto]">
+          <div>
+            <h2 className="font-display text-[26px] font-semibold tracking-tight sm:text-[32px]">Already made the report once? Show FORGE, don&apos;t explain.</h2>
+            <p className="mt-2 max-w-2xl text-[17px] text-dim">Drop in last month&apos;s files and the report you made from them. FORGE finds the rule without any AI model, asks when two rules fit, and even points out a figure that was typed wrong.</p>
+          </div>
+          <Link href="/teach">
+            <Button tone="molten" size="lg">
+              Teach by example
+            </Button>
+          </Link>
+        </div>
+      </section>
+
       <section ref={composer} id="build" className="mx-auto max-w-[1320px] scroll-mt-20 px-4 py-12 sm:px-6">
         <Eyebrow>Build a tool</Eyebrow>
         <div

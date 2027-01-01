@@ -7,6 +7,9 @@ import { SandboxPool } from "../../src/server/sandbox/pool";
 import { openDatabase } from "../../src/server/store/db";
 import { Repo } from "../../src/server/store/repo";
 import { SAMPLES } from "../../src/showcase/samples";
+import { TEACH_SAMPLES } from "../../src/showcase/teach-samples";
+import { openText } from "../../src/core/teach/files";
+import { learn } from "../../src/core/teach/learn";
 
 process.env.FORGE_MODEL_TRANSPORT = "scripted";
 
@@ -70,6 +73,24 @@ describe("build, approve, run, revoke", () => {
     expect(changes).toEqual(["installed", "revoked"]);
     await expect(broker.run(tool.id, [{ slot: "orders", fileId: file.id }])).rejects.toBeInstanceOf(Denied);
     expect(repo.receipts(tool.id).some((r) => r.kind === "deny" && /revoked/.test(r.detail))).toBe(true);
+  });
+
+  it("installs a tool taught by example, after checking the rule itself", async () => {
+    const t = TEACH_SAMPLES[1];
+    const table = openText(t.files[0].name, t.files[0].text).table;
+    const recipe = learn([{ slot: "shifts", format: "csv", table }], { name: t.report.name, format: "csv", text: t.report.text }, { now: t.now }).lessons[0].recipe;
+    const files = [{ name: t.files[0].name, format: "csv" as const, text: t.files[0].text }];
+    const report = { name: t.report.name, format: "csv" as const, text: t.report.text };
+    // A rule that doesn't give the report never reaches review.
+    expect(() => builds.teach({ files, report: { ...report, text: report.text.replace("246.50", "999.00") }, recipe, now: t.now })).toThrow(/doesn't give that report/);
+    const id = builds.teach({ files, report, recipe, now: t.now });
+    const view = replay(repo.events(id), id);
+    expect(view.provenance).toBe("taught");
+    expect(view.review?.checks.failed).toBe(0);
+    const { tool } = builds.approve(id, { hash: view.review!.hash });
+    const next = repo.addFile("shifts.csv", "csv", t.next[0].text);
+    const run = await broker.run(tool.id, [{ slot: "shifts", fileId: next.id }]);
+    expect(run.artifacts[0].text).toBe(t.right);
   });
 
   it("refuses a program altered after approval", async () => {

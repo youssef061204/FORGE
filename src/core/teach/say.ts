@@ -33,9 +33,10 @@ function compare(q: Question): Shown[] {
   const only = keys.map((ks) => ks.map((k, i) => (everywhere(k) ? -1 : i)).filter((i) => i >= 0));
   // The same lines in another order, or a report short enough to take in: show all of it.
   const whole = tables.every((t) => t.rows.length <= 12) || counts.some((m, i) => i && only[0].length === 0 && only[i].length === 0 && m.size === counts[0].size);
+  const moved = only.every((o) => !o.length);
   return tables.map((t, n) => {
     const marked = (i: number) => {
-      if (everywhere(keys[n][i])) return [];
+      if (everywhere(keys[n][i])) return moved && keys.some((ks) => ks[i] !== keys[n][i]) ? t.columns.slice(0, 1) : [];
       // The nearest line of another answer shows which cells are in question.
       const rest = tables.flatMap((u, m) => (m === n ? [] : [u.rows.map((r) => t.columns.filter((c) => cellKey(r[c] ?? null) !== cellKey(t.rows[i][c] ?? null))).filter((d) => d.length).sort((a, b) => a.length - b.length)[0]])).filter((d) => d && d.length * 2 <= t.columns.length);
       return rest.length ? [...new Set(rest.flat())] : t.columns;

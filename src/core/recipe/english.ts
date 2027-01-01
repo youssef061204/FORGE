@@ -181,7 +181,7 @@ export function englishRecipe(recipe: Recipe, columnsOf?: (slot: string) => stri
   const known = new Set<string>(columnsOf?.(recipe.inputs[0].slot) ?? []);
   recipe.steps.forEach((step, i) => {
     lines.push({ kind: "step", index: i, text: englishStep(step, known) });
-    if (step.op === "derive") Object.keys(step.set).forEach((c) => known.add(c));
+    if (step.op === "derive" || step.op === "summarize") Object.keys(step.set).forEach((c) => known.add(c));
   });
   recipe.outputs.forEach((output, i) => lines.push({ kind: "output", index: i, text: englishOutput(output) }));
   // Last, so step lines keep their positions.

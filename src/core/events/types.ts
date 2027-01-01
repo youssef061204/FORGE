@@ -9,7 +9,8 @@ import type { Json, Row } from "../table";
 import type { CapabilityId } from "../contracts/capabilities";
 import type { Passport } from "../contracts/passport";
 
-export type Provenance = "live" | "recorded" | "scripted";
+/** taught: learned from a finished example, with no model */
+export type Provenance = "live" | "recorded" | "scripted" | "taught";
 export type Route = "SYNTHESIZE" | "REUSE" | "EXTEND" | "CONNECT" | "CLARIFY" | "UNSUPPORTED";
 export type RejectStage = "schema" | "parse" | "type" | "budget" | "runtime" | "property" | "example" | "differential";
 export type CheckKind = "type" | "property" | "fuzz" | "differential" | "example" | "replay";
@@ -121,7 +122,7 @@ export type Tape = {
   format: typeof TAPE_FORMAT;
   id: string;
   title: string;
-  provenance: Exclude<Provenance, "live">;
+  provenance: Exclude<Provenance, "live" | "taught">;
   /** For recorded tapes: what generated it, where and when. */
   model?: string;
   hardware?: string;

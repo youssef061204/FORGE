@@ -36,20 +36,22 @@ export function Button({ tone = "steel", size = "md", className, ...rest }: Butt
 
 // Provenance --------------------------------------------------------------------
 export function ProvenanceBadge({ provenance, model, recordedAt, hardware }: { provenance: string; model?: string; recordedAt?: string; hardware?: string }) {
-  const label = provenance === "live" ? "LIVE" : provenance === "recorded" ? "RECORDED" : "SCRIPTED";
+  const label = provenance === "live" ? "LIVE" : provenance === "recorded" ? "RECORDED" : provenance === "taught" ? "TAUGHT" : "SCRIPTED";
   const detail =
     provenance === "live"
       ? `${model ?? "local model"} is generating now`
       : provenance === "recorded"
         ? `A real past run${model ? ` by ${model}` : ""}${hardware ? ` on ${hardware}` : ""}${recordedAt ? `, ${new Date(recordedAt).toLocaleDateString()}` : ""}`
-        : "A deterministic stand-in. No model involved.";
+        : provenance === "taught"
+          ? "Learned from a finished example. No model involved."
+          : "A deterministic stand-in. No model involved.";
   return (
     <span
       title={detail}
       className={cx(
         "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-[0.14em] border",
         provenance === "live" && "border-molten/60 text-amber bg-molten/10",
-        provenance === "recorded" && "border-steel/50 text-steel-hi bg-steel-deep/40",
+        (provenance === "recorded" || provenance === "taught") && "border-steel/50 text-steel-hi bg-steel-deep/40",
         provenance === "scripted" && "border-line-strong text-dim bg-iron",
       )}
     >

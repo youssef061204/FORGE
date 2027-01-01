@@ -242,6 +242,11 @@ function dressed(recipe: Recipe, dress: Dress[], schemas: Record<string, ReturnT
   return need.every((d) => !wrong(rows, d.column)) ? next : recipe;
 }
 
+/** Does this recipe give this finished report, read either way? */
+export function givesReport(recipe: Recipe, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>, report: TeachReport, now?: string): boolean {
+  return [false, true].some((asRow) => reproduces(recipe, schemas, tables, reportOf(readReport(report, asRow).table), report.format === "json", true, now));
+}
+
 /** Runs the recipe on the real engine and compares every cell. */
 export function reproduces(recipe: Recipe, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>, want: Report, strictTypes: boolean, anyOrder: boolean, now?: string): boolean {
   try {
@@ -828,10 +833,10 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
                   break;
                 }
                 // The share of a group's rows that meet a condition.
-                for (const of of [100, 1]) {
-                  const rate = (rows: number[]) => (of * rows.filter((i) => has(c.bits, i)).length) / rows.length;
-                  if (!bySize.every((i) => want.keys[j][i] === UNSURE || want.keys[j][i] === cellKey(roundTo((of * part.get(wantKey[i]).length) / groups.get(wantKey[i])!.length, D)))) continue;
-                  hits.push({ agg: { expr: `round(mean(if(${c.expr}, ${of}, 0)), ${D})`, fn: "mean", of: "", cost: 3 + c.cost, run: (rows) => roundTo(rate(rows), D) }, cost: 2 + c.cost + named });
+                for (const scale of [100, 1]) {
+                  const rate = (rows: number[]) => (scale * rows.filter((i) => has(c.bits, i)).length) / rows.length;
+                  if (!bySize.every((i) => want.keys[j][i] === UNSURE || want.keys[j][i] === cellKey(roundTo((scale * part.get(wantKey[i]).length) / groups.get(wantKey[i])!.length, D)))) continue;
+                  hits.push({ agg: { expr: `round(mean(if(${c.expr}, ${scale}, 0)), ${D})`, fn: "mean", of: "", cost: 3 + c.cost, run: (rows) => roundTo(rate(rows), D) }, cost: 2 + c.cost + named });
                 }
               }
             if (!hits.length && open.includes(j)) hits.push(...byKind(groups, wantKey, j, D));
@@ -885,7 +890,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
           if (a.fn !== "sum" && a.fn !== "mean") continue;
           if (bySize.every((i) => { const x = a.run(rows[i]); return typeof x === "number" && (Math.abs(x / 60 - figures[i]) <= half || Math.abs(x / 100 - figures[i]) <= half || Math.abs(x / 1000 - figures[i]) <= half); }) && new Set(figures).size > 1) return true;
         }
-        return shares.some((c) => [100, 1].some((of) => bySize.every((i) => { const r = rows[i]; return roundTo((of * r.filter((x) => has(c.bits, x)).length) / r.length, digits[probe]) === figures[i]; })) && new Set(figures).size > 1);
+        return shares.some((c) => [100, 1].some((scale) => bySize.every((i) => { const r = rows[i]; return roundTo((scale * r.filter((x) => has(c.bits, x)).length) / r.length, digits[probe]) === figures[i]; })) && new Set(figures).size > 1);
       };
       for (const c of list) {
         if (Date.now() > deadline || hits >= 5) break;

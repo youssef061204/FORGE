@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // No page may scroll sideways, on desktop or on a phone.
-for (const path of ["/", "/tour", "/connectors", "/assistants", "/safety", "/scorecard", "/settings"]) {
+for (const path of ["/", "/teach", "/tour", "/connectors", "/assistants", "/safety", "/scorecard", "/settings"]) {
   test(`${path} fits the screen`, async ({ page }) => {
     await page.goto(path);
     await expect(page.locator("#main")).toBeVisible();

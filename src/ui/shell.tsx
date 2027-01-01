@@ -35,6 +35,7 @@ export function useStatus(initialMode: "local" | "showcase") {
 
 const NAV = [
   { href: "/", label: "Forge" },
+  { href: "/teach", label: "Teach" },
   { href: "/tools", label: "Toolbox" },
   { href: "/connectors", label: "Connectors" },
   { href: "/assistants", label: "Assistants" },

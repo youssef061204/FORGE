@@ -78,6 +78,7 @@ function pay(rows: Row[]): string {
 
 const march = sales(31, 3, 38, ["paid", "paid", "paid", "refunded"]);
 const april = sales(47, 4, 44, ["paid", "paid", "paid", "refunded", "void"]);
+const plain = april.filter((s) => s.status !== "void");
 const menu = { name: "menu.csv", text: csv(MENU) };
 const [early, late] = [shifts(5, 3, 26), shifts(8, 4, 30)];
 
@@ -115,7 +116,7 @@ export const TEACH_SAMPLES: TeachSample[] = [
     later: "2026-05-01T09:00:00Z",
     files: [{ name: "sales.csv", text: csv(march) }, menu],
     report: { name: "month-end.csv", text: byKind(march, (l) => ({ ...l, sales: String(l.sales).replace(/^(\d)(\d)/, "$2$1") })) },
-    next: [{ name: "sales.csv", text: csv(april) }, menu],
-    right: byKind(april),
+    next: [{ name: "sales.csv", text: csv(plain) }, menu],
+    right: byKind(plain),
   },
 ];

@@ -137,6 +137,50 @@ export function previewTable(t: Table, limit = 200, lin?: number[][]): PreviewTa
   return { columns: t.columns, rows: t.rows.slice(0, limit), total: t.rows.length, ...(lin ? { lineage: lin.slice(0, limit) } : {}) };
 }
 
+/** What a review shows: each step on the real files, and what comes out. */
+export function previewOf(id: string, provisional: boolean, recipe: Recipe, plan: Plan, inputs: Record<string, Table>, now: string): Extract<BuildEventBody, { t: "preview.ready" }> {
+  const r = runPlan(plan, inputs, { instrument: true, now });
+  const english = englishRecipe(recipe, (s) => inputs[s]?.columns ?? []).map((l) => l.text);
+  const steps: StepPreview[] = (r.snapshots ?? []).map((s) => ({
+    index: s.index,
+    op: s.op,
+    english: english[recipe.inputs.length + s.index] ?? s.op,
+    rowsIn: s.rowsIn,
+    rowsOut: s.rowsOut,
+    columns: s.columns,
+    added: s.added,
+    removed: s.removed,
+    sample: s.sample.slice(0, 50),
+    sampleLineage: s.sampleLineage?.slice(0, 50),
+  }));
+  const outputs: FilePreview[] = r.outputs
+    .filter((o) => o.kind === "file")
+    .map((o) => {
+      const f = o as Extract<typeof o, { kind: "file" }>;
+      return { name: f.name, format: f.format, bytes: f.bytes, text: f.text.slice(0, 65536), table: previewTable(f.table, 200, f.table.lin) };
+    });
+  for (const o of r.outputs)
+    if (o.kind === "view")
+      outputs.push({ name: `view:${o.output.type}`, format: "view", bytes: 0, text: JSON.stringify(o.output), table: previewTable(o.table, 200, o.table.lin) });
+    else if (o.kind === "action") {
+      // Proposed calls, one row each: shown before approval, made only by the broker after it.
+      const cols = [...new Set(o.calls.flatMap((x) => Object.keys(x.args)))];
+      const lin = o.calls.map((x) => x.lineage ?? []);
+      outputs.push({ name: o.name, format: "action", bytes: 0, text: o.text.slice(0, 65536), table: previewTable({ columns: cols, rows: o.calls.map((x) => x.args) }, 200, lin) });
+    }
+  return {
+    t: "preview.ready",
+    candidate: id,
+    provisional,
+    recipe: recipe,
+    english,
+    outputs,
+    steps,
+    inputs: Object.fromEntries(Object.entries(inputs).map(([k, t]) => [k, previewTable(t, 200)])),
+    offsets: r.offsets,
+  };
+}
+
 export function recipeHash(recipe: Recipe, irHash?: string): string {
   return digest({ recipe, language: RECIPE_VERSION, ir: irHash ?? null });
 }
@@ -535,47 +579,7 @@ export async function runCrucible(request: string, rawFiles: InputFile[], option
   };
 
   const preview = (c: Candidate, provisional: boolean) => {
-    const inputs = loadInputs(c.recipe, files);
-    const r = runPlan(c.plan!, inputs, { instrument: true, now });
-    const english = englishRecipe(c.recipe!, (s) => inputs[s]?.columns ?? []).map((l) => l.text);
-    const steps: StepPreview[] = (r.snapshots ?? []).map((s) => ({
-      index: s.index,
-      op: s.op,
-      english: english[c.recipe!.inputs.length + s.index] ?? s.op,
-      rowsIn: s.rowsIn,
-      rowsOut: s.rowsOut,
-      columns: s.columns,
-      added: s.added,
-      removed: s.removed,
-      sample: s.sample.slice(0, 50),
-      sampleLineage: s.sampleLineage?.slice(0, 50),
-    }));
-    const outputs: FilePreview[] = r.outputs
-      .filter((o) => o.kind === "file")
-      .map((o) => {
-        const f = o as Extract<typeof o, { kind: "file" }>;
-        return { name: f.name, format: f.format, bytes: f.bytes, text: f.text.slice(0, 65536), table: previewTable(f.table, 200, f.table.lin) };
-      });
-    for (const o of r.outputs)
-      if (o.kind === "view")
-        outputs.push({ name: `view:${o.output.type}`, format: "view", bytes: 0, text: JSON.stringify(o.output), table: previewTable(o.table, 200, o.table.lin) });
-      else if (o.kind === "action") {
-        // Proposed calls, one row each: shown before approval, made only by the broker after it.
-        const cols = [...new Set(o.calls.flatMap((x) => Object.keys(x.args)))];
-        const lin = o.calls.map((x) => x.lineage ?? []);
-        outputs.push({ name: o.name, format: "action", bytes: 0, text: o.text.slice(0, 65536), table: previewTable({ columns: cols, rows: o.calls.map((x) => x.args) }, 200, lin) });
-      }
-    emit({
-      t: "preview.ready",
-      candidate: c.id,
-      provisional,
-      recipe: c.recipe!,
-      english,
-      outputs,
-      steps,
-      inputs: Object.fromEntries(Object.entries(inputs).map(([k, t]) => [k, previewTable(t, 200)])),
-      offsets: r.offsets,
-    });
+    emit(previewOf(c.id, provisional, c.recipe!, c.plan!, loadInputs(c.recipe, files), now));
     if (firstPreviewAt === undefined) firstPreviewAt = clock() - started;
   };
 

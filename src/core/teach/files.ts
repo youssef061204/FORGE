@@ -2,8 +2,9 @@
 import { decode, encodeDelimited, formatFromName, parseDelimited, sniffFormat, type Format } from "../codec";
 import { readWorkbook, sheetToCsv } from "../codec/xlsx";
 import type { Table } from "../table";
+import type { Made } from "./make";
 
-export type Opened = { name: string; format: Format; text: string; table: Table; /** anything about the reading worth telling */ note?: string };
+export type Opened = { name: string; format: Format; text: string; table: Table; /** anything about the reading worth telling */ note?: string; /** written the continental way: semicolons between cells, commas in numbers */ continental?: boolean };
 export const LARGEST = 20 * 1024 * 1024;
 
 function textOf(bytes: Uint8Array): string {
@@ -30,16 +31,28 @@ export async function openFile(name: string, bytes: Uint8Array): Promise<Opened>
   return openText(name, textOf(bytes));
 }
 
+const COMMA = /^-?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$/;
+/** A finished report written the way the example was. */
+export function continental(made: Made): Made {
+  if (made.format !== "csv") return made;
+  const rows = made.table.rows.map((r) => made.table.columns.map((c) => (r[c] === null || r[c] === undefined ? "" : String(r[c]).replace(/^(-?\d+)\.(\d+)$/, "$1,$2"))));
+  return { ...made, text: encodeDelimited(made.table.columns, rows, { delimiter: ";" }) };
+}
+
 export function openText(name: string, raw: string): Opened {
   const text = raw.replace(/^\ufeff/, "");
   if (!text.trim()) throw new Error(`${name} is empty.`);
   const named = formatFromName(name);
   const first = text.trimStart().split(/\r?\n/, 1)[0];
   const marks = (c: string) => first.split(c).length;
-  if ((named === "csv" || (!named && sniffFormat(text) !== "json")) && marks(";") > marks(",") && marks(";") > 2) {
+  if ((named === "csv" || (!named && sniffFormat(text) !== "json")) && marks(";") > marks(",") && marks(";") > (named ? 1 : 2)) {
     const p = parseDelimited(text, { delimiter: ";" });
-    const csv = encodeDelimited(p.columns, p.rows, { delimiter: "," });
-    return { name, format: "csv", text: csv, table: decode(csv, "csv").table };
+    // 1.234,50 becomes 1234.50, in columns where every filled cell is a number written that way.
+    const swap = p.columns.map((_, j) => p.rows.every((r) => !r[j]?.trim() || COMMA.test(r[j].trim())) && p.rows.some((r) => r[j]?.includes(",")));
+    const csv = encodeDelimited(p.columns, p.rows.map((r) => r.map((v, j) => (swap[j] ? v.trim().replaceAll(".", "").replace(",", ".") : v))), { delimiter: "," });
+    const table = decode(csv, "csv").table;
+    if (!table.rows.length) throw new Error(`${name} has no rows.`);
+    return { name, format: "csv", text: csv, table, continental: true };
   }
   const format: Format = named === "csv" && first.includes("\t") && !first.includes(",") ? "tsv" : (named ?? sniffFormat(text));
   const table = decode(text, format).table;

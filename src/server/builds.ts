@@ -7,8 +7,12 @@ import { randomUUID } from "node:crypto";
 import { defaultGrants, grantKey, passportFor, type Grant } from "../core/contracts/passport";
 import type { BuildEvent, BuildEventBody, Example } from "../core/events/types";
 import { replay } from "../core/events/reducer";
-import type { Recipe } from "../core/recipe/schema";
-import { recipeHash, runCrucible, type InstalledTool } from "../core/synth/crucible";
+import { profileTable, schemaOf } from "../core/profile";
+import { compileRecipe } from "../core/recipe/engine";
+import { englishRecipe } from "../core/recipe/english";
+import { recipeSchema, type Recipe } from "../core/recipe/schema";
+import { loadInputs, previewOf, recipeHash, runCrucible, slotName, type InstalledTool } from "../core/synth/crucible";
+import { givesReport } from "../core/teach/learn";
 import { EXEMPLARS, type Exemplar } from "../core/synth/exemplars";
 import { requestKey } from "../core/synth/route";
 import type { Format } from "../core/codec";
@@ -173,6 +177,58 @@ export class BuildService {
         this.repo.updateBuild(id, { status: "done", outcome: "failed", endedAt: new Date().toISOString() });
       })
       .finally(() => this.controllers.delete(id));
+    return id;
+  }
+
+  /**
+   * Puts a rule learned from an example up for review, like any other build.
+   * The rule came from a browser, so its claim is checked again here: it must
+   * give the finished report, cell for cell, from the files it came with.
+   */
+  teach(args: { files: { name: string; format: Format; text: string }[]; report: { name: string; format: Format; text: string }; recipe: unknown; request?: string; now: string }): string {
+    const recipe = recipeSchema.parse(args.recipe);
+    if (recipe.inputs.some((i) => i.source) || recipe.outputs.some((o) => o.kind !== "file")) throw new BuildError("A taught tool reads files and writes one file, nothing else.");
+    const taken = new Set<string>();
+    const files = args.files.map((f) => ({ ...f, slot: slotName(f.name, taken) }));
+    const missing = recipe.inputs.find((i) => !files.some((f) => f.slot === i.slot));
+    if (missing) throw new BuildError(`The rule reads ${missing.slot}, which wasn't sent.`);
+    const inputs = loadInputs(recipe, files);
+    const schemas = Object.fromEntries(Object.entries(inputs).map(([k, t]) => [k, schemaOf(profileTable(t))]));
+    if (!givesReport(recipe, schemas, inputs, args.report, args.now)) throw new BuildError("This rule doesn't give that report from those files.", 409);
+    const plan = compileRecipe(recipe, schemas, { now: args.now });
+    const from = files.filter((f) => f.slot in inputs);
+    const title = args.report.name.replace(/\.\w+$/, "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+    const request = args.request?.trim() || `Make ${args.report.name} from ${from.map((f) => f.name).join(" and ")}`;
+    const stored = from.map((f) => this.repo.addFile(f.name, f.format, f.text));
+    const id = `b_${randomUUID().slice(0, 10)}`;
+    this.repo.createBuild({ id, request, provenance: "taught", model: undefined, fileIds: stored.map((f) => f.id) });
+    this.bus.publish({ t: "build.created", buildId: id, request });
+    let seq = 0;
+    const t0 = Date.now();
+    const emit = (body: BuildEventBody) => {
+      const e = { buildId: id, seq: seq++, atMs: Date.now() - t0, ...body } as BuildEvent;
+      this.repo.appendEvent(e);
+      this.bus.publishBuild(e);
+    };
+    const english = englishRecipe(recipe, (s) => inputs[s]?.columns ?? []).map((l) => l.text);
+    emit({ t: "build.started", request, provenance: "taught", inputs: from.map((f) => ({ slot: f.slot, name: f.name, format: f.format, rows: inputs[f.slot].rows.length, bytes: f.text.length })), drafts: 1, budgetMs: 0 });
+    for (const f of from) emit({ t: "profile.ready", slot: f.slot, name: f.name, rows: inputs[f.slot].rows.length, columns: profileTable(inputs[f.slot]).columns, sample: inputs[f.slot].rows.slice(0, 5) });
+    emit({ t: "intent.ready", title, restatement: `Makes ${args.report.name} the way the example did.`, outputs: [args.report.name], needs: [], ms: 0 });
+    emit({ t: "route.decided", route: "SYNTHESIZE", reason: "Learned from a finished example." });
+    emit({ t: "candidate.started", id: "d1", temperature: 0, seed: 0, attempt: 1 });
+    emit({ t: "candidate.parsed", id: "d1", recipe, english });
+    emit({ t: "candidate.executed", id: "d1", fingerprint: "example", ms: 0, outputs: [args.report.name] });
+    emit({ t: "check.result", id: "d1", kind: "example", name: "Gives your report exactly", passed: true });
+    emit({ t: "consensus.formed", clusters: [{ id: "c1", members: ["d1"], fingerprint: "example", size: 1 }], winner: "d1", agreement: "matches your example", total: 1 });
+    emit(previewOf("d1", false, recipe, plan, inputs, args.now));
+    const { lowered, checks } = lowerAndVerify(recipe, plan, [inputs]);
+    for (const c of checks) emit({ t: "check.result", id: "d1", kind: c.kind, name: c.name, passed: c.passed, detail: c.detail });
+    const grants = defaultGrants(recipe, Object.fromEntries(from.map((f) => [f.slot, f.name])), []);
+    const failed = checks.filter((c) => !c.passed).length;
+    emit({ t: "review.ready", candidate: "d1", hash: recipeHash(recipe), passport: passportFor(grants), typescript: lowered?.typescript, checks: { passed: checks.length + 1 - failed, failed } });
+    emit({ t: "build.ended", outcome: "review", ms: Date.now() - t0 });
+    this.repo.updateBuild(id, { status: "done", outcome: "review", endedAt: new Date().toISOString() });
+    this.bus.publish({ t: "build.ended", buildId: id, outcome: "review" });
     return id;
   }
 

@@ -17,10 +17,10 @@ import type { Json } from "@/core/table";
 export type Ask =
   | { do: "learn"; files: Opened[]; report: Opened; hint: string; now: string }
   | { do: "answer"; answer: Answer }
-  | { do: "mistake" }
+  | { do: "mistake"; files: Opened[]; report: Opened; hint: string; now: string; than?: number }
   | { do: "run"; files: { slot: string; file: Opened }[]; now: string };
 export type Slip = { row: number; column: string; says: Json; gives: Json; line: Record<string, Json>; columns: string[] };
-export type State = { slots: { slot: string; name: string }[]; learned?: Learned; question?: Spoken; /** the first answer, to edit when none is right */ draft?: Table; asked: number; lines: number };
+export type State = { slots: { slot: string; name: string }[]; learned?: Learned; cost?: number; question?: Spoken; /** the first answer, to edit when none is right */ draft?: Table; asked: number; lines: number };
 export type Told = { id: number } & ({ kind: "state"; state: State } | { kind: "mistake"; slip?: Slip } | { kind: "made"; made?: Made; notes: Note[]; error?: string } | { kind: "progress"; done: number; all: number } | { kind: "error"; error: string });
 
 const post = (m: Told) => (self as unknown as Worker).postMessage(m);
@@ -32,6 +32,7 @@ function state(s: Session): State {
   return {
     slots,
     learned: learned(s),
+    cost: s.lessons[0]?.cost,
     asked: s.asked,
     lines: readReport(s.report).table.rows.length,
     ...(q ? { question: speak(q, s.grown.inputs.find((i) => i.slot === q.slot)?.table), draft: { columns: q.options[0].columns, rows: q.options[0].rows } } : {}),
@@ -41,20 +42,24 @@ function state(s: Session): State {
 self.onmessage = (m: MessageEvent<Ask & { id: number }>) => {
   const { id, ...job } = m.data;
   try {
-    if (job.do === "learn") {
+    const inputsOf = (files: Opened[]): TeachInput[] => {
       const taken = new Set<string>();
-      const inputs: TeachInput[] = job.files.map((f) => ({ slot: slotName(f.name, taken), format: f.format, table: f.table }));
+      return files.map((f) => ({ slot: slotName(f.name, taken), format: f.format, table: f.table }));
+    };
+    if (job.do === "learn") {
+      const inputs = inputsOf(job.files);
       slots = inputs.map((i, k) => ({ slot: i.slot, name: job.files[k].name }));
       session = begin(inputs, { name: job.report.name, format: job.report.format, text: job.report.text }, { hint: job.hint.trim() || undefined, now: job.now });
       post({ id, kind: "state", state: state(session) });
+    } else if (job.do === "mistake") {
+      // Runs in a worker of its own, so questions can be answered meanwhile.
+      const report = { name: job.report.name, format: job.report.format, text: job.report.text };
+      const slip = findMistake(inputsOf(job.files), report, { hint: job.hint.trim() || undefined, now: job.now, than: job.than, onProgress: (done, all) => post({ id, kind: "progress", done, all }) });
+      post({ id, kind: "mistake", ...(slip ? { slip: { row: slip.row, column: slip.column, says: slip.says, gives: slip.gives, line: slip.line, columns: readReport(report).table.columns } } : {}) });
     } else if (!session) throw new Error("There is no lesson yet.");
     else if (job.do === "answer") {
       session = answer(session, job.answer);
       post({ id, kind: "state", state: state(session) });
-    } else if (job.do === "mistake") {
-      const best = session.lessons[0];
-      const slip = findMistake(session.inputs, session.report, { hint: session.hint, now: session.now, than: best?.cost, onProgress: (done, all) => post({ id, kind: "progress", done, all }) });
-      post({ id, kind: "mistake", ...(slip ? { slip: { row: slip.row, column: slip.column, says: slip.says, gives: slip.gives, line: slip.line, columns: readReport(session.report).table.columns } } : {}) });
     } else {
       const l = learned(session)!;
       const fresh = job.files.map((f) => ({ slot: f.slot, table: f.file.table }));
