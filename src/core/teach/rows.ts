@@ -10,6 +10,9 @@ import { atomsFor, learnFilter, type Atom, type Target } from "./filters";
 import type { Hint } from "./hint";
 import { formulasFor, nameBonus, type Formula } from "./formulas";
 
+/** Stands for a cell nobody is sure of: it fits anything. */
+export const UNSURE = "\u0000?";
+
 /** The finished report, as cells. */
 export type Report = { columns: string[]; values: Json[][]; keys: string[][]; rows: number };
 export type RowPlan = {
@@ -36,6 +39,7 @@ export function align(report: Report, features: Feature[], n: number, hint: Hint
   const options = report.columns.map((name, j) => {
     if (forced?.has(j)) return [forced.get(j)!];
     const want = new Set(report.keys[j]);
+    if (want.has(UNSURE)) return [];
     if (want.size === 1 && want.has("")) return [];
     const fits = features.filter((f) => {
       const s = setOf(f);
@@ -113,11 +117,17 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
   const late = () => o.deadline !== undefined && Date.now() > o.deadline;
   const filterFeatures = (o.filterFeatures ?? features).slice(0, 160);
   let cheapest = Infinity;
+  // A report sorted by the very figure in doubt is bound to look out of order.
+  const loose = report.keys.some((k) => k.includes(UNSURE)) ? 1.5 : 5;
   // Different ways of matching the rows often end at the same rows, and so the same formulas.
   const known = new Map<string, Formula[]>();
   const formulas = (j: number, rows: number[]) => {
     const id = `${j}|${rows.join()}`;
     let f = known.get(id);
+    if (!f && report.keys[j].includes(UNSURE)) {
+      const at = rows.map((_, i) => i).filter((i) => report.keys[j][i] !== UNSURE);
+      known.set(id, (f = formulasFor(report.columns[j], at.map((i) => report.values[j][i]), features, at.map((i) => rows[i]), o.hint, 6, o.quick)));
+    }
     if (!f) known.set(id, (f = formulasFor(report.columns[j], report.values[j], features, rows, o.hint, report.keys[j][0]?.startsWith("#") ? 4 : 9, o.quick)));
     return f;
   };
@@ -184,7 +194,7 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
       if (byGroup) order = orders[0] = { cost: 0.3 };
       const make = (pick: number[]) => {
         const cols = columns.map((c, j) => ({ name: c.name, expr: c.options[pick[j]].expr, column: c.options[pick[j]].column }));
-        const cost = t.cost + (order?.cost ?? 5) + 0.15 * a.cost + columns.reduce((s, c, j) => s + c.options[pick[j]].cost, 0);
+        const cost = t.cost + (order?.cost ?? loose) + 0.15 * a.cost + columns.reduce((s, c, j) => s + c.options[pick[j]].cost, 0);
         cheapest = Math.min(cheapest, cost);
         plans.push({ where: t.where?.expr, best: byGroup ? { ...t.best!, byGroup: true } : t.best, distinct: t.distinct || undefined, limit: t.limit, sort: order?.sort, anyOrder: !order, columns: cols, cost });
       };
@@ -219,6 +229,7 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
   };
   const shown = new Set<string>();
   report.columns.forEach((name, j) => {
+    if (report.keys[j].includes(UNSURE)) return;
     const vals = report.values[j];
     const nums = vals.map((v) => (typeof v === "number" ? v : report.keys[j][vals.indexOf(v)]?.startsWith("#") ? Number(report.keys[j][vals.indexOf(v)].slice(1)) : null));
     const numeric = nums.some((x) => x !== null) && vals.every((v, i) => nums[i] !== null || v === null || v === "");

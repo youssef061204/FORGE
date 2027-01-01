@@ -17,7 +17,7 @@ import { DIFFERENT, disagreement, hintFrom, labelLimits, readAgainst, type Hint 
 import { agreeing, type Settled } from "./ask";
 import { choice, nameBonus } from "./formulas";
 import { rates, weight } from "./solve";
-import { explainRows, type Report, type RowPlan } from "./rows";
+import { explainRows, UNSURE, type Report, type RowPlan } from "./rows";
 
 export type TeachInput = { slot: string; format: Format; table: Table };
 export type TeachReport = { name: string; format: Format; text: string; /** the cells, when answers have been added since the file was written */ table?: Table };
@@ -64,7 +64,7 @@ export function learn(inputs: TeachInput[], report: TeachReport, options: LearnO
   if (readReport(report, true).table.columns.some((c) => /\d/.test(c))) for (const l of second.lessons) l.cost += 5;
   return { lessons: [...first.lessons, ...second.lessons].sort((a, b) => a.cost - b.cost).slice(0, options.keep ?? 12), tried: first.tried + second.tried, ms: first.ms + second.ms };
 }
-export type LearnOptions = { hint?: string; budgetMs?: number; keep?: number; now?: string; settled?: Settled[]; /** the example before any answers, which must still come out right */ original?: { inputs: TeachInput[]; report: TeachReport } };
+export type LearnOptions = { /** a cell of the report to leave out of account, by row and column */ unsure?: { row: number; column: string }; hint?: string; budgetMs?: number; keep?: number; now?: string; settled?: Settled[]; /** the example before any answers, which must still come out right */ original?: { inputs: TeachInput[]; report: TeachReport } };
 
 function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOptions, asRow: boolean): TeachResult {
   const started = Date.now();
@@ -76,6 +76,10 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
     shape.table = report.table;
   }
   const full = reportOf(shape.table);
+  if (options.unsure) {
+    const j = full.columns.indexOf(options.unsure.column);
+    if (j >= 0) full.keys[j][options.unsure.row] = UNSURE;
+  }
   // 1, 2, 3 … down the page is a position, not something read from the file.
   const places = full.columns.filter((c, j) => full.rows > 2 && full.columns.length > 1 && full.keys[j].every((k, i) => k === `#${i + 1}`) && (/rank|position|place|^(no|nr|number|#)$/i.test(c) || !inputs.some((i) => i.table.columns.some((d) => i.table.rows.slice(0, full.rows).every((r, n) => cellKey(r[d]) === `#${n + 1}`)))));
   const want = places.length ? reportOf({ columns: shape.table.columns.filter((c) => !places.includes(c)), rows: shape.table.rows }) : full;
@@ -237,6 +241,16 @@ export function reproduces(recipe: Recipe, schemas: Record<string, ReturnType<ty
     const expected = Array.from({ length: want.rows }, (_, i) => want.columns.map((_, j) => want.keys[j][i]));
     const flat = (rows: string[][]) => rows.map((r) => r.join("\u0001"));
     const [a, b] = [flat(got), flat(expected)];
+    const doubt = want.columns.map((_, j) => want.keys[j].includes(UNSURE));
+    if (doubt.some(Boolean)) {
+      const left = got.slice();
+      return expected.every((e, i) => {
+        const fits = (g: string[]) => g.every((x, j) => e[j] === UNSURE || x === e[j]);
+        if (!anyOrder) return fits(got[i]);
+        const at = left.findIndex(fits);
+        return at >= 0 && !!left.splice(at, 1);
+      });
+    }
     if (anyOrder) {
       a.sort();
       b.sort();
@@ -716,7 +730,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
           if (!rows) return 0;
           const v = a.run(rows);
           const k = want.keys[j][i];
-          if (cellKey(v) === k) continue;
+          if (k === UNSURE || cellKey(v) === k) continue;
           if (typeof v === "number" && k.startsWith("#") && roundTo(v, D) === Number(k.slice(1))) exact = false;
           else return 0;
         }
@@ -778,7 +792,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
                 // The share of a group's rows that meet a condition.
                 for (const of of [100, 1]) {
                   const rate = (rows: number[]) => (of * rows.filter((i) => has(c.bits, i)).length) / rows.length;
-                  if (!wantKey.every((k, i) => want.keys[j][i] === cellKey(roundTo(rate(groups.get(k)!), D)))) continue;
+                  if (!wantKey.every((k, i) => want.keys[j][i] === UNSURE || want.keys[j][i] === cellKey(roundTo(rate(groups.get(k)!), D)))) continue;
                   hits.push({ agg: { expr: `round(mean(if(${c.expr}, ${of}, 0)), ${D})`, fn: "mean", of: "", cost: 3 + c.cost, run: (rows) => roundTo(rate(rows), D) }, cost: 2 + c.cost + named });
                 }
               }
