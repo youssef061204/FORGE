@@ -6,7 +6,7 @@
  *   npx tsx evaluation/teach/asked.ts --set=practice --per=10 --hint=no --max=5
  */
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { Json, Row, Table } from "../../src/core/table";
 import { keyOfTable } from "../../src/core/teach/ask";
 import { readReport } from "../../src/core/teach/learn";
@@ -55,7 +55,7 @@ export function teach(task: Task, truth: Truth | undefined, o: { hint: boolean; 
     const text = runOn(l.recipe, task.probe.files, task.probe.now);
     return text !== undefined && same(task.probe.expect.files![0], text);
   });
-  return { rank: good.indexOf(true), asked: s.asked, top: s.lessons[0] && JSON.stringify(s.lessons[0].recipe.steps) };
+  return { rank: good.indexOf(true), asked: s.asked, found: s.lessons.length, cost: s.lessons[0]?.cost, second: s.lessons[1]?.cost, cells: readReport({ name: e.name, format: e.format, text: textOf(e) }).table.rows.length, columns: readReport({ name: e.name, format: e.format, text: textOf(e) }).table.columns.length, open: !!s.question, top: s.lessons[0] && JSON.stringify(s.lessons[0].recipe.steps) };
 }
 
 if (!isMainThread && workerData?.asked) {
@@ -99,6 +99,7 @@ if (!isMainThread && workerData?.asked) {
         const bad = rs.find((r) => r.rank !== 0);
         if (bad) console.log(`    ${bad.id} asked ${bad.asked}: ${bad.top?.slice(0, 240)}`);
       }
+      if (args.get("--log")) writeFileSync(args.get("--log")!, results.map((r) => JSON.stringify(r)).join("\n") + "\n");
       const ok = results.filter((r) => r.rank === 0).length;
       console.log(`right ${ok}/${results.length} (${((100 * ok) / results.length).toFixed(1)}%), questions per task ${(results.reduce((s, r) => s + r.asked, 0) / results.length).toFixed(2)}`);
     });

@@ -31,8 +31,16 @@ export const upward = (t: number, out: number, edge: number, hint: Hint): ">" | 
   return ops ? (ops.has(">") !== ops.has(">=") && (ops.has(">") ? ops.has("<=") : false) ? ">" : ">=") : hint.strict ? ">" : ">=";
 };
 
+const downward = (t: number, out: number, edge: number, hint: Hint): "<" | "<=" => {
+  if (t === out) return "<";
+  if (t === edge) return "<=";
+  const ops = hint.limits?.get(Math.abs(t)) ?? hint.labels?.get(t);
+  return ops ? (ops.has("<") && !ops.has("<=") ? "<" : "<=") : hint.strict ? "<" : "<=";
+};
+
 /** The plainest number in [low, high], where low is ruled out by a kept/dropped row and high is allowed. */
-function niceBetween(low: number, high: number, hint: Hint): number {
+function niceBetween(low: number, high: number, hint: Hint, whole = false): number {
+  if (whole && Math.floor(high) > low) { const t = niceBetween(low, high, hint); return Number.isInteger(t) ? t : Math.floor(high); }
   for (const [h, ops] of [...(hint.limits ?? []), ...(hint.labels ?? [])]) if ((h > low && h <= high && ops.has(">=")) || (h >= low && h < high && ops.has("<="))) return h;
   for (const h of hint.numbers) if (h >= low && h <= high) return h;
   if (low === -Infinity) return high;
@@ -174,6 +182,7 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
         for (const h of hint.numbers)
           if (!f.column || /^zq\d/.test(f.column) || !hint.near?.has(h) || hint.near.get(h)!.has(f.column)) for (const t of f.column ? [h] : [h, -h, 0])
             for (const op of hint.strict === true ? [">", "<"] : hint.strict === false ? [">=", "<="] : [">=", "<=", ">", "<"]) test(op, t, 2.8);
+      if (/^hour\(/.test(f.expr)) for (const t of clockTimes(hint.clock ?? hint.text)) if (t % 60 === 0) for (const op of [">=", "<"]) add(`${wrap} ${op} ${t / 60}`, (j) => xs[j] !== null && (op === ">=" ? xs[j]! >= t / 60 : xs[j]! < t / 60), 1.5, f.expr, true);
       if (/^days_until/.test(f.expr)) {
         const calm = hint.window ? 1.6 : 1.8;
         for (const op of ["<", "<=", ">=", ">"]) add(`${wrap} ${op} 0`, (j) => xs[j] !== null && (op === "<" ? xs[j]! < 0 : op === "<=" ? xs[j]! <= 0 : op === ">" ? xs[j]! > 0 : xs[j]! >= 0), calm + c, f.expr, hint.window !== undefined);
@@ -197,7 +206,7 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
         const above = present.find((x) => x > down);
         if (above !== undefined) {
           const t = day ? pick(down, above) : -pick(-above, -down);
-          test(upward(t, above, down, hint) === ">" ? "<" : "<=", t, 2.6 + (day ? (dayText(t).endsWith("-01") ? 0 : 1) : 0.45 * digits(t)));
+          test(downward(t, above, down, hint), t, 2.6 + (day ? (dayText(t).endsWith("-01") ? 0 : 1) : 0.45 * digits(t)));
         }
       }
       // Limits that shut out every dropped row, for "either … or …".
@@ -218,7 +227,8 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
       }
     };
     if (f.nums) {
-      line(f.nums, String, (a, b) => niceBetween(a, b, hint), f.column ? `num(${f.expr})` : f.expr, false);
+      const whole = f.nums.every((x) => x === null || Number.isInteger(x));
+      line(f.nums, String, (a, b) => niceBetween(a, b, hint, whole), f.column ? `num(${f.expr})` : f.expr, false);
       const filled = f.nums.filter((x): x is number => x !== null);
       if (f.column && filled.length > 1) {
         const e = `num(${f.expr})`;

@@ -7,6 +7,8 @@ export const NO_HINT: Hint = { text: "", numbers: new Set(), words: new Set() };
 const COUNT_WORDS: Record<string, number> = { once: 1, twice: 2, thrice: 3, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12, twenty: 20 };
 
 export function hintFrom(text: string): Hint {
+  // 200k is 200000, 1.5m is 1500000.
+  text = text.replace(/\b(\d+(?:\.\d+)?) ?(k|m|thousand|million)\b(?! ?(?:per|\/))/gi, (all, n: string, u: string) => (/^(k|t)/i.test(u) ? String(Number(n) * 1e3) : /million/i.test(u) || Number(n) < 100 && /^m$/.test(u) === false && u === "M" ? String(Number(n) * 1e6) : all));
   // File names and date patterns aren't conditions.
   const t = text.replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b\d{1,2}:\d\d\b/gi, " ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
   const numbers = new Set<number>();
@@ -22,10 +24,12 @@ export function hintFrom(text: string): Hint {
   const from = /\b(at least|at most|or more|or less|or higher|or above|minimum|maximum|no more than|no less than|up to|from)\b/i.test(t);
   const places = /\b(one|two|three|\d) decimals?\b|\b(whole|nearest) (number|integer|whole)/i.exec(t);
   const window = /\b(from today|today (or|through|and|up|until)|next \d+ days|(coming|within) \d+ days|within the next|days from now)/i.test(t) ? "ahead" : /\b(last|past|previous) \d+ days\b/i.test(t) ? "behind" : /\b(overdue|expired|past (its|their|the|due)|before today|in the past|already due|late)\b/i.test(t) ? "past" : undefined;
-  const first = /\b((?:\w+[ -]){0,4}?)(first|descending|ascending|high to low|low to high|a to z|alphabetical\w*)\b/i.exec(t.replace(/\bfirst[ _-](name|day|date|week|time|order|zero|character|letter|digit|\d+)\b/gi, " "));
+  // "First-choice votes …, winner first": the one that names a direction, or the last one said.
+  const firsts = [...t.replace(/\bfirst[ _-](name|day|date|week|time|order|zero|character|letter|digit|\d+)\b/gi, " ").matchAll(/\b((?:\w+[ -]){0,4}?)(first|descending|ascending|high to low|low to high|a to z|alphabetical\w*)\b/ig)];
+  const first = firsts.find((m) => m[1] && WAYS.test(m[1])) ?? firsts.at(-1);
   const ordered = /\b(?:sort(?:ed)?|order(?:ed)?|ranked|arranged|in order)\s*(?:by|of)\s+((?:\w+ ?){1,4})/i.exec(t);
   const said = `${first?.[0] ?? ""} ${ordered?.[1] ?? ""}`;
-  const order = !first && !ordered ? undefined : /\b(biggest|highest|largest|most|latest|newest|longest|greatest|top|best|descending|high to low|recent)\b/i.test(said) ? "down" : /\b(smallest|lowest|oldest|earliest|fewest|soonest|shortest|cheapest|least|ascending|low to high|a to z|alphabetical\w*)\b/i.test(said) ? "up" : "some";
+  const order = !first && !ordered ? undefined : /\b(biggest|highest|largest|most|latest|newest|longest|greatest|top|best|descending|high to low|recent|winner|winning|heaviest|busiest|dearest|richest|slowest|strongest|highest|popular|worst)\b/i.test(said) ? "down" : /\b(smallest|lowest|oldest|earliest|fewest|soonest|shortest|cheapest|least|ascending|low to high|a to z|alphabetical|quickest|fastest|lightest|nearest|next\w*)\b/i.test(said) ? "up" : "some";
   // "49 or more" and "over 49" split the same numbers differently.
   const limits = new Map<number, Set<string>>();
   const mark = (n: string, ops: string[]) => limits.set(Number(n.replaceAll(",", "")), new Set(ops));
@@ -54,6 +58,7 @@ export function hintFrom(text: string): Hint {
   };
 }
 
+const WAYS = /\b(biggest|highest|largest|most|latest|newest|longest|greatest|top|best|descending|high to low|recent|winner|winning|heaviest|busiest|dearest|richest|slowest|strongest|highest|popular|worst|smallest|lowest|oldest|earliest|fewest|soonest|shortest|cheapest|least|ascending|low to high|a to z|alphabetical|quickest|fastest|lightest|nearest|next\w*)\b/i;
 const plainWords = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** Notes which of the files' own values and columns the sentence names. */
@@ -80,7 +85,7 @@ export function readAgainst(hint: Hint, columns: { name: string; values: string[
     for (const c of columns) {
       const last = plainWords(c.name);
       for (let k = Math.max(0, i - 6); k <= Math.min(tokens.length - 1, i + 3); k++) {
-        if (!last.some((w) => w.length > 2 && (tokens[k] === w || tokens[k] === `${w}s` || w === `${tokens[k]}s`))) continue;
+        if (!last.some((w) => (w.length > 2 || last.length === 1) && (tokens[k] === w || tokens[k] === `${w}s` || w === `${tokens[k]}s`))) continue;
         const gap = k > i ? k - i : (i - k) * 1.01;
         if (gap > best) continue;
         if (gap < best) near.set(n, new Set());
@@ -113,7 +118,8 @@ export function labelLimits(labels: string[]): Map<number, Set<string>> {
   const out = new Map<number, Set<string>>();
   for (const l of labels) {
     for (const [n, ops] of hintFrom(l).limits ?? []) out.set(n, ops);
-    const open = /(\d+(?:\.\d+)?)\s?\+/.exec(l) ?? /^\D*(\d+(?:\.\d+)?)\s?(?:-|–|to)\s?\d/.exec(l);
+    const plain = l.replace(/(\d+(?:\.\d+)?)k\b/gi, (_, n: string) => String(Number(n) * 1000));
+    const open = /(\d+(?:\.\d+)?)\s?\+/.exec(plain) ?? /^\D*(\d+(?:\.\d+)?)\s?(?:-|–|to)\s?\d/.exec(plain);
     if (open) out.set(Number(open[1]), new Set([">=", "<"]));
   }
   return out;

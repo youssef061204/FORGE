@@ -12,7 +12,7 @@ import type { Lesson, TeachInput } from "./learn";
 
 /** What the report would show for the file with one more row. */
 export type Option = { rows: Row[]; columns: string[]; key: string; weight: number };
-export type Question = { slot: string; row: Row; /** the row this one stands in for; otherwise it is an extra row */ replaces?: number; tables: Record<string, Table>; options: Option[] };
+export type Question = { slot: string; row: Row; /** how many rows like this one, when one alone would settle nothing */ times?: number; /** the row this one stands in for; otherwise it is an extra row */ replaces?: number; tables: Record<string, Table>; options: Option[] };
 /** A settled question: these files must give this report. */
 export type Settled = { tables: Record<string, Table>; key?: string; not?: string[] };
 
@@ -144,6 +144,9 @@ export function nextQuestion(lessons: Lesson[], inputs: TeachInput[], schemas: I
   const live = lessons.filter((l) => l.cost < best + 9).slice(0, 40);
   const tables = Object.fromEntries(inputs.map((i) => [i.slot, i.table]));
   let pickOf: { q: Question; score: number } | undefined;
+  // One more vote rarely changes who wins; ten more like it do.
+  for (const times of [1, 4, 12]) {
+  if (times > 1 && (pickOf || lessons.filter((l) => l.cost < best + 2).length < 2)) break;
   for (const input of inputs) {
     if (!live.some((l) => l.recipe.inputs.some((i) => i.slot === input.slot))) continue;
     const seen = new Set<string>();
@@ -152,8 +155,9 @@ export function nextQuestion(lessons: Lesson[], inputs: TeachInput[], schemas: I
       const id = JSON.stringify(c.row);
       if (seen.has(id)) continue;
       seen.add(id);
-      if (Date.now() - started > 1500) break;
-      const changed = { ...tables, [input.slot]: { columns: input.table.columns, rows: c.replaces === undefined ? [...input.table.rows, c.row] : input.table.rows.map((r, i) => (i === c.replaces ? c.row : r)) } };
+      if (Date.now() - started > (times > 1 ? 400 : 1500)) break;
+      if (times > 1 && c.replaces !== undefined) continue;
+      const changed = { ...tables, [input.slot]: { columns: input.table.columns, rows: c.replaces === undefined ? [...input.table.rows, ...Array.from({ length: times }, () => c.row)] : input.table.rows.map((r, i) => (i === c.replaces ? c.row : r)) } };
       const groups = new Map<string, Option>();
       let all = 0;
       for (const l of live) {
@@ -169,8 +173,9 @@ export function nextQuestion(lessons: Lesson[], inputs: TeachInput[], schemas: I
       const options = [...groups.values()].sort((a, b) => b.weight - a.weight);
       const entropy = options.reduce((s, g) => s - (g.weight / all) * Math.log2(g.weight / all), 0);
       const score = entropy - 0.03 * c.changes - 0.05 * Math.max(0, options.length - 2);
-      if (!pickOf || score > pickOf.score) pickOf = { score, q: { slot: input.slot, row: c.row, replaces: c.replaces, tables: changed, options: options.slice(0, 4).map((g) => ({ ...g, weight: g.weight / all })) } };
+      if (!pickOf || score > pickOf.score) pickOf = { score, q: { slot: input.slot, row: c.row, ...(times > 1 ? { times } : {}), replaces: c.replaces, tables: changed, options: options.slice(0, 4).map((g) => ({ ...g, weight: g.weight / all })) } };
     }
+  }
   }
   if (!pickOf || pickOf.q.options[0].weight > (o.sure ?? 0.97)) return undefined;
   return pickOf.q;
