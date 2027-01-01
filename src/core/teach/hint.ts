@@ -13,7 +13,7 @@ export function hintFrom(text: string): Hint {
   // 200k is 200000, 1.5m is 1500000.
   text = text.replace(/\b(\d+(?:\.\d+)?) ?(k|m|thousand|million)\b(?! ?(?:per|\/))/gi, (all, n: string, u: string) => (/^(k|t)/i.test(u) ? String(Number(n) * 1e3) : /million/i.test(u) || Number(n) < 100 && /^m$/.test(u) === false && u === "M" ? String(Number(n) * 1e6) : all));
   // "Two weeks" in a file of dates is 14 days.
-  const spans = text.replace(/\b(\d+|one|two|three|four|six|eight) weeks?\b(?! (?:old|number))/gi, (all, n: string) => { const k = COUNT_WORDS[n.toLowerCase()] ?? Number(n); return `${k * 7} days`; }).replace(/\ba fortnight\b/gi, "14 days").replace(/\bhalf an hour\b/gi, "30 minutes");
+  const spans = text.replace(/\b(\d+|one|two|three|four|six|eight) weeks?\b(?! (?:old|number))/gi, (all, n: string) => { const k = COUNT_WORDS[n.toLowerCase()] ?? Number(n); return `${k * 7} days`; }).replace(/\b((?:more|less|older|longer|over|under|within|past|last|next|least)(?: than)?(?: the)?) (?:an? |one )?(week|month|year)\b(?! of)/gi, (all, lead: string, u: string) => (/\b(?:past|last|next)$/i.test(lead) || (/\bthe$/i.test(lead) && !/within/i.test(lead)) || !/ (?:an?|one) \w+$/i.test(all) ? all : `${lead} ${({ week: 7, month: 30, year: 365 } as Record<string, number>)[u.toLowerCase()]} days`)).replace(/\ba fortnight\b/gi, "14 days").replace(/\bhalf an hour\b/gi, "30 minutes");
   // File names and date patterns aren't conditions.
   const t = spans.replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b\d{1,2}:\d\d\b/gi, " ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
   const numbers = new Set<number>();
@@ -84,11 +84,13 @@ export function readAgainst(hint: Hint, columns: { name: string; values: string[
   // Which column each number in the sentence stands beside.
   const near = new Map<number, Set<string>>();
   const tokens = hint.text.toLowerCase().match(/[\p{L}]+|\d[\d,.]*\d|\d/gu) ?? [];
+  // "Over 25 with no receipt": a yes-or-no column can't be what the 25 is about.
+  const counted = columns.filter((c) => !c.values.length || c.values.some((v) => /\d/.test(v)));
   tokens.forEach((t, i) => {
     const n = /^\d/.test(t) ? Number(t.replaceAll(",", "")) : COUNT_WORDS[t];
     if (n === undefined || !Number.isFinite(n)) return;
     let best = 99;
-    for (const c of columns) {
+    for (const c of counted) {
       const last = plainWords(c.name);
       for (let k = Math.max(0, i - 6); k <= Math.min(tokens.length - 1, i + 3); k++) {
         if (!last.some((w) => (w.length > 2 || last.length === 1) && (tokens[k] === w || tokens[k] === `${w}s` || w === `${tokens[k]}s`))) continue;

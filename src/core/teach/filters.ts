@@ -82,6 +82,7 @@ export function clockTimes(text: string): Set<number> {
   if (/\b(noon|midday|morning|afternoon)\b/i.test(text)) out.add(720);
   for (const m of text.matchAll(/\b(\d{1,2})(?::(\d\d))?\s?(am|pm)\b/gi)) out.add((Number(m[1]) % 12) * 60 + Number(m[2] ?? 0) + (/pm/i.test(m[3]) ? 720 : 0));
   for (const m of text.matchAll(/\b(\d{1,2}):(\d\d)\b(?!\s?[ap]m)/gi)) out.add(Number(m[1]) * 60 + Number(m[2]));
+  for (const m of text.matchAll(/\b(\d{1,2})(?::(\d\d))? (?:in the|at) (morning|afternoon|evening|night)\b/gi)) out.add((Number(m[1]) % 12) * 60 + Number(m[2] ?? 0) + (/morning/i.test(m[3]) ? 0 : 720));
   if (/\bevening\b/i.test(text)) out.add(1080);
   return out;
 }

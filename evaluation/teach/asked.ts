@@ -39,6 +39,8 @@ export function teach(task: Task, truth: Truth | undefined, o: { hint: boolean; 
     try {
       const a = truth(Object.fromEntries(task.files.map((f, i) => [f.name.replace(/\.\w+$/, ""), typed(q.tables[s.inputs[i].slot])])), task.now).files[0];
       const r = { name: a.name, format: a.format, text: textOf(a) };
+      // Divided by nothing: nobody would write that in a report.
+      if (/\b(NaN|Infinity)\b/.test(r.text)) throw new Error("no answer");
       const keys = [keyOfTable(readReport(r).table), keyOfTable(readReport(r).table, true), ...(a.format === "json" ? [keyOfTable(readReport(r, true).table)] : [])];
       // The exact order first: a list in A-Z order looks the same as one in no order.
       option = q.options.findIndex((x) => x.key === keys[0]);

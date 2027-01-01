@@ -215,6 +215,22 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
     }
     if (once && spare && !outsiders && complete) tries.push({ distinct: true, cost: 1 });
     if (enough && (spare || outsiders)) tries.push(...topRows(a, report, features, n, o.hint, o.grouped === true));
+    // "The three fastest freestyle swims": some of the rows, then the first few of those.
+    if (enough && outsiders && report.rows <= 20 && !o.grouped && (o.hint.numbers.has(report.rows) || o.hint.order))
+      for (const w of atomsFor(filterFeatures.filter((f) => f.column && !f.nums), { n, classOf: a.classOf, need: a.need, distinct: false }, o.hint).filter((x) => x.cost < 3.6).slice(0, 40))
+        for (const f of features) {
+          if (!f.column || (!f.nums && !f.days)) continue;
+          const v = f.nums ?? f.days!;
+          const some = [...v.keys()].filter((i) => v[i] !== null && (w.bits[i >> 5] >>> (i & 31)) & 1);
+          if (some.length <= report.rows || some.length === n) continue;
+          for (const desc of [true, false]) {
+            const order = some.slice().sort((x, y) => (desc ? v[y]! - v[x]! : v[x]! - v[y]!) || x - y).slice(0, report.rows);
+            if (!order.every((i, k) => a.classOf[i] === a.reportClass[k])) continue;
+            const bits = new Uint8Array(n);
+            order.forEach((i) => (bits[i] = 1));
+            tries.push({ where: w, bits, distinct: false, limit: report.rows, sort: [`${f.nums ? `num(${f.expr})` : f.expr}${desc ? " desc" : ""}`], cost: w.cost + (o.hint.numbers.has(report.rows) ? 1.4 : 2.8) + (f.cost - 1) });
+          }
+        }
     if (outsiders || (spare && !(once && complete))) {
       const target: Target = { n, classOf: a.classOf, need: a.need, distinct: false };
       if (enough) for (const w of learnFilter(atomsFor(filterFeatures, target, o.hint), target, Math.max(60, o.keep ?? 0), o.hint)) tries.push({ where: w, distinct: false, cost: w.cost });

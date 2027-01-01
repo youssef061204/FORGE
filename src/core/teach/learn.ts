@@ -141,7 +141,7 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
     if (!read) {
       const raw = [...columnFeatures(view.table)];
       raw.push(...clockFeatures(raw, now));
-      readings.set(view, (read = { raw, all: [...raw, ...derived(raw), ...(want.rows >= view.table.rows.length - 1 && want.rows > 1 ? alongRows(raw) : []), ...spelledDates(raw, spelled), ...bands(want, raw), ...saidGroups(want, raw, hint.text), ...pairedNames(want, raw)] }));
+      readings.set(view, (read = { raw, all: [...raw, ...derived(raw), ...(want.rows >= view.table.rows.length - 1 && want.rows > 1 ? alongRows(raw) : []), ...spelledDates(raw, spelled), ...bands(want, raw), ...saidGroups(want, raw, hint.text), ...pairedNames(want, raw), ...dressedNames(want, [...raw, ...derived(raw)])] }));
     }
     const { raw, all } = read;
     const n = view.table.rows.length;
@@ -210,6 +210,32 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
   }
   lessons.sort((a, b) => a.cost - b.cost);
   return { lessons: lessons.slice(0, options.keep ?? 12), tried, ms: Date.now() - started };
+}
+
+/** "1920s", "Room 3", "Week 12": a value from the file with the same words round it every time. */
+function dressedNames(want: Report, from: Feature[]): Feature[] {
+  const out: Feature[] = [];
+  const sets = new Map(from.filter((f) => !f.test).map((f) => [f, new Set(f.values.map((v) => (v === null ? "" : String(v))))]));
+  for (const values of want.values) {
+    const given = [...new Set(values.map((v) => (typeof v === "string" ? v : "")))];
+    if (given.length < 2 || given.includes("") || given.some((g) => /^-?[\d.,]+$/.test(g) || g.length > 60)) continue;
+    const common = (xs: string[]) => { let k = 0; while (k < xs[0].length && xs.every((x) => x[k] === xs[0][k])) k++; return k; };
+    const head = common(given);
+    const tail = common(given.map((g) => [...g].reverse().join("")));
+    const heads = new Set([0, head, given[0].slice(0, head).replace(/[\p{L}\p{N}]+$/u, "").length, given[0].slice(0, head).replace(/\d+$/, "").length]);
+    const tails = new Set([0, tail, tail && /^\d/.test(given[0].slice(-tail)) ? given[0].slice(-tail).replace(/^\d+/, "").length : tail]);
+    for (const p of heads)
+      for (const q of tails) {
+        if (!p && !q) continue;
+        const rest = given.map((g) => (g.length > p + q ? g.slice(p, g.length - q) : ""));
+        if (rest.includes("")) continue;
+        const [before, after] = [given[0].slice(0, p), q ? given[0].slice(-q) : ""];
+        for (const [f, has] of sets)
+          if (out.length < 12 && rest.every((r) => has.has(r)))
+            out.push(feature(`concat(${[...(before ? [quoteText(before)] : []), f.expr, ...(after ? [quoteText(after)] : [])].join(", ")})`, f.values.map((v) => (v === null ? null : `${before}${v}${after}`)), f.cost + 0.9));
+      }
+  }
+  return out;
 }
 
 /** "Oslo > Faro": a group named from two columns. */
@@ -1060,6 +1086,15 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
           const low = of && aggs.find((a) => a.expr === `min(${of})`);
           if (low) addAgg(low, 1.4);
         });
+        // Weekdays go Monday to Sunday and months January to December, not A to Z.
+        for (const f of keys) {
+          const day = /^weekday\((.+)\)$/.exec(f.expr)?.[1] ?? /^format_date\((.+), 'D{3,4}'\)$/.exec(f.expr)?.[1];
+          const mon = /^format_date\((.+), 'M{3,4}'\)$/.exec(f.expr)?.[1];
+          const of = raw.find((x) => x.days && x.expr === (day ?? mon));
+          if (!of) continue;
+          const at = (i: number) => { const d = of.days![i]; return d === null ? null : day ? (((d + 3) % 7) + 7) % 7 : new Date(d * 864e5).getUTCMonth() + 1; };
+          addAgg({ expr: day ? `min(days_between(week_start(${of.expr}), ${of.expr}))` : `min(month(${of.expr}))`, fn: "min", of: of.column ?? "", cost: 1.2, run: (rows) => at(rows[0]) }, 1.2);
+        }
         // Groups left out of the report may depend on a count or a total.
         if (order.length > want.rows) for (const a of aggs.filter((x) => x.cost < 2.4 && x.fn !== "list" && x.fn !== "first" && x.fn !== "last").slice(0, 16)) addAgg(a, a.cost + 0.5);
         const forced = new Map(js.map((j, d) => [j, local[d]]));

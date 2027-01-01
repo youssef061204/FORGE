@@ -248,6 +248,8 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
         if (a !== b) combine(top[a], top[b], a < b, (n) => pairs.push(n));
     for (const a of top) for (const t of totals) if (t.v[0] !== 0) pairs.push({ expr: `${wrap(a)} / ${t.expr}`, v: a.v.map((x, i) => x / t.v[i]), cost: a.cost + t.cost + 0.8, simple: false }, { expr: `${wrap(a)} - ${t.expr}`, v: a.v.map((x, i) => x - t.v[i]), cost: a.cost + t.cost + 1, simple: false });
     for (const p of pairs) check(p);
+    if (!spread && D > 0) for (const p of pairs) if (/ \/ /.test(p.expr)) check({ expr: `${p.expr} * 100`, v: p.v.map((x) => x * 100), cost: p.cost + (/percent|rate|share|%/i.test(name) ? 0.4 : 1.5), simple: false });
+    capped();
     if ((spread || k > 1) && (!quick || k > 3)) for (const p of pairs) scaled(p);
     // (1 - discount%), (1 + tax%)
     for (const a of top)
@@ -325,6 +327,28 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
           check({ expr: `greatest(${list})`, v: Float64Array.from(rows, (r) => Math.max(...set.map((f) => f.nums![r]!))), cost: cost + 0.3, simple: true });
           check({ expr: `least(${list})`, v: Float64Array.from(rows, (r) => Math.min(...set.map((f) => f.nums![r]!))), cost: cost + 0.3, simple: true });
         }
+    }
+    /** "Food is capped at 30": a limit that holds for one kind of row, or for all of them. */
+    function capped() {
+      if (!spread || holes) return;
+      for (const e of top.slice(0, 8))
+        for (const n of hint.numbers)
+          for (const [fn, g] of [["least", Math.min], ["greatest", Math.max]] as const) {
+            const v = e.v.map((x) => g(x, n));
+            const held = [...v.keys()].filter((i) => Math.abs(v[i] - e.v[i]) > half);
+            const met = held.filter((i) => Math.abs(yv[i] - v[i]) <= half);
+            if (!met.length || n <= 0) continue;
+            const inner = e.simple ? `num(${e.expr})` : e.expr;
+            if (met.length === held.length) check({ expr: `${fn}(${inner}, ${n})`, v, cost: e.cost + 2, simple: true });
+            for (const f of features) {
+              if (!f.column || f.nums || f.days) continue;
+              const kinds = new Set(met.map((i) => f.keys[rows[i]]));
+              if (kinds.size !== 1 || kinds.has("")) continue;
+              const q = [...kinds][0];
+              const label = String(f.values[rows[met[0]]]);
+              check({ expr: `if(${f.expr} == ${quoteText(label)}, ${fn}(${inner}, ${n}), ${inner})`, v: Float64Array.from(rows, (r, i) => (f.keys[r] === q ? v[i] : e.v[i])), cost: e.cost + 2.6 + (hint.words.has(label.toLowerCase()) ? 0 : 1.2), simple: true });
+            }
+          }
     }
     /** "The first 200 cost 0.20, everything above that 0.32": one rate up to a limit, another past it. */
     function tiered() {
@@ -537,6 +561,15 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     const spans: Feature[] = [...features.filter((f) => f.nums && (f.column || /_between\(/.test(f.expr))).slice(0, 12), ...clockGaps(features).map((g) => feature(g.expr, g.minutes, 2.5))];
     for (const f of spans) {
       const x = rows.map((r) => f.nums![r]);
+      if (x.every((v) => v !== null && v >= 0) && x.some((v) => !Number.isInteger(v)) && want.some((w) => /\d:\d\d\.\d/.test(w))) {
+        const e = f.column ? `num(${f.expr})` : f.expr;
+        const cut = (v: number) => Number((v % 60).toFixed(6));
+        for (const places of [1, 2, 3]) {
+          const wide = (x as number[]).map((v) => roundTo(cut(v), places).toFixed(places).padStart(places + 3, "0"));
+          if (want.every((w, i) => w.includes(wide[i]))) parts.push({ f: Object.assign(Object.create(f) as Feature, { expr: `right(concat('0', fixed(${e} % 60, ${places})), ${places + 3})`, cost: f.cost + 1 }), t: wide });
+        }
+        parts.push({ f: Object.assign(Object.create(f) as Feature, { expr: `floor(${e} / 60)`, cost: f.cost + 0.9 }), t: (x as number[]).map((v) => String(Math.floor(v / 60))) });
+      }
       if (x.some((v) => v === null || v < 0 || !Number.isInteger(v)) || Math.max(...(x as number[])) < 60) continue;
       const e = f.column ? `num(${f.expr})` : f.expr;
       const two = (s: string) => `right(concat('0', ${s}), 2)`;

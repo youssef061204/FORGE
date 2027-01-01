@@ -197,7 +197,15 @@ export function derived(base: Feature[], limit = 400): Feature[] {
       }
       continue;
     }
-    if (f.nums) continue;
+    if (f.nums) {
+      const t = f.values.map((v) => (typeof v === "string" ? v.trim() : ""));
+      // An accession number such as 1923.15 is two numbers; 12.50 in a column of prices isn't.
+      if (t.every((x) => /^\d+\.\d+$/.test(x)) && new Set(t).size === t.length && new Set(t.map((x) => x.split(".")[1].length)).size > 1)
+        for (const k of [1, 2]) push(`split_part(${e}, '.', ${k})`, t.map((x) => x.split(".")[k - 1]), 2.6);
+      // The first figures of a whole number: 1923 is in the 192-.
+      if (t.every((x) => /^\d{4,}(\.\d+)?$/.test(x))) for (const k of [1, 2, 3, 4]) push(`left(${e}, ${k})`, t.map((x) => x.slice(0, k)), 3 + k * 0.1);
+      continue;
+    }
     const text = f.values.map((v) => (v === null ? null : typeof v === "string" ? v : toText(v)));
     if (!text.some((t) => t)) continue;
     const map = (g: (s: string) => Json) => text.map((t) => (t === null ? null : g(t)));
