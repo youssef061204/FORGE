@@ -1,0 +1,213 @@
+/** What a person's own sentence about the report says, read by rule. */
+import type { Recipe } from "../recipe/schema";
+
+export type Hint = { text: string; numbers: Set<number>; words: Set<string>; strict?: boolean; digits?: number; values?: Set<string>; columns?: string[]; allColumns?: string[]; dates?: string[]; near?: Map<number, Set<string>>; /** numbers read from the report's own labels, such as "50+" */ labels?: Map<number, Set<string>>; order?: "up" | "down" | "some"; orderWords?: string; limits?: Map<number, Set<string>>; window?: "ahead" | "behind" | "past" };
+export const NO_HINT: Hint = { text: "", numbers: new Set(), words: new Set() };
+
+const COUNT_WORDS: Record<string, number> = { once: 1, twice: 2, thrice: 3, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12, twenty: 20 };
+
+export function hintFrom(text: string): Hint {
+  // File names and date patterns aren't conditions.
+  const t = text.replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
+  const numbers = new Set<number>();
+  for (const m of t.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+    const n = Number(m[0].replaceAll(",", ""));
+    if (Number.isFinite(n)) numbers.add(n);
+  }
+  const words = new Set(t.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1));
+  for (const w of words) if (COUNT_WORDS[w] && !new RegExp(`\\b${w} (decimal|row|object|line|file)`, "i").test(t)) numbers.add(COUNT_WORDS[w]);
+  // "30 to 49, 50 and over": the 49 says nothing the 50 doesn't.
+  for (const m of t.matchAll(/\d+\s?(?:-|–|to)\s?(\d+)/g)) if (numbers.has(Number(m[1]) + 1)) numbers.delete(Number(m[1]));
+  const over = /\b(over|above|more than|greater than|longer than|exceed\w*|under|below|less than|fewer than|past|after|before)\b/i.test(t);
+  const from = /\b(at least|at most|or more|or less|or higher|or above|minimum|maximum|no more than|no less than|up to|from)\b/i.test(t);
+  const places = /\b(one|two|three|\d) decimals?\b|\b(whole|nearest) (number|integer|whole)/i.exec(t);
+  const window = /\b(from today|today (or|through|and|up|until)|next \d+ days|(coming|within) \d+ days|within the next|days from now)/i.test(t) ? "ahead" : /\b(last|past|previous) \d+ days\b/i.test(t) ? "behind" : /\b(overdue|expired|past (its|their|the|due)|before today|in the past|already due|late)\b/i.test(t) ? "past" : undefined;
+  const first = /\b((?:\w+[ -]){0,4}?)(first|descending|ascending|high to low|low to high|a to z|alphabetical\w*)\b/i.exec(t.replace(/\bfirst[ _-](name|day|date|week|time|order)\b/gi, " "));
+  const ordered = /\b(?:sort(?:ed)?|order(?:ed)?|ranked|arranged|in order)\s*(?:by|of)\s+((?:\w+ ?){1,4})/i.exec(t);
+  const said = `${first?.[0] ?? ""} ${ordered?.[1] ?? ""}`;
+  const order = !first && !ordered ? undefined : /\b(biggest|highest|largest|most|latest|newest|longest|greatest|top|best|descending|high to low|recent)\b/i.test(said) ? "down" : /\b(smallest|lowest|oldest|earliest|fewest|soonest|shortest|cheapest|least|ascending|low to high|a to z|alphabetical\w*)\b/i.test(said) ? "up" : "some";
+  // "49 or more" and "over 49" split the same numbers differently.
+  const limits = new Map<number, Set<string>>();
+  const mark = (n: string, ops: string[]) => limits.set(Number(n.replaceAll(",", "")), new Set(ops));
+  const N = "[$€£]?(\\d+(?:,\\d{3})*(?:\\.\\d+)?)%?";
+  for (const [re, ops] of [
+    [`${N}(?: [a-z]+)? (?:or|and) (?:more|higher|above|over|older|longer|later|up)\\b`, [">=", "<"]],
+    [`(?:at least|no less than|no fewer than|minimum(?: of)?|from)(?: of)? ${N}`, [">=", "<"]],
+    [`${N}(?: [a-z]+)? (?:or|and) (?:less|fewer|lower|below|under|younger|shorter|earlier)\\b`, ["<=", ">"]],
+    [`(?:at most|no more than|up to|maximum(?: of)?) ${N}`, ["<=", ">"]],
+    [`(?<!no )(?:over|above|more than|greater than|longer than|older than|exceed\\w*|beyond) ${N}(?! (?:\\w+ )?or (?:more|less))`, [">", "<="]],
+    [`(?<!no )(?:under|below|less than|fewer than|shorter than|younger than) ${N}`, ["<", ">="]],
+  ] as [string, string[]][]) for (const m of t.matchAll(new RegExp(re, "gi"))) mark(m[1], ops);
+  return {
+    text: t,
+    order,
+    orderWords: said.toLowerCase(),
+    limits,
+    dates: [...t.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)].map((m) => m[0]),
+    window,
+    numbers,
+    words,
+    strict: over && !from ? true : from && !over ? false : undefined,
+    digits: places ? (places[1] ? (COUNT_WORDS[places[1].toLowerCase()] ?? Number(places[1])) : 0) : undefined,
+  };
+}
+
+const plainWords = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** Notes which of the files' own values and columns the sentence names. */
+export function readAgainst(hint: Hint, columns: { name: string; values: string[] }[]): Hint {
+  if (!hint.text.trim()) return hint;
+  const named = new Set(columns.flatMap((c) => plainWords(c.name)));
+  const spoken = ` ${plainWords(hint.text).join(" ")} `;
+  const values = new Set<string>();
+  // "Furnished flats" means furnished == 'yes'.
+  for (const c of columns) {
+    const different = [...new Set(c.values.map((v) => v.toLowerCase()))];
+    const yes = different.find((v) => /^(yes|true|y)$/.test(v));
+    if (!yes || different.length > 3 || !different.every((v) => /^(yes|no|true|false|y|n|)$/.test(v))) continue;
+    const name = plainWords(c.name).filter((w) => !/^(is|has|was)$/.test(w)).join(" ");
+    if (name && spoken.includes(` ${name} `) && !new RegExp(` (not|un|non|without|no) ${name} `).test(spoken)) values.add(`${c.name}=${yes}`);
+  }
+  // Which column each number in the sentence stands beside.
+  const near = new Map<number, Set<string>>();
+  const tokens = hint.text.toLowerCase().match(/[\p{L}]+|\d[\d,.]*\d|\d/gu) ?? [];
+  tokens.forEach((t, i) => {
+    const n = /^\d/.test(t) ? Number(t.replaceAll(",", "")) : COUNT_WORDS[t];
+    if (n === undefined || !Number.isFinite(n)) return;
+    let best = 99;
+    for (const c of columns) {
+      const last = plainWords(c.name);
+      for (let k = Math.max(0, i - 6); k <= Math.min(tokens.length - 1, i + 3); k++) {
+        if (!last.some((w) => w.length > 2 && (tokens[k] === w || tokens[k] === `${w}s` || w === `${tokens[k]}s`))) continue;
+        const gap = k > i ? k - i : (i - k) * 1.01;
+        if (gap > best) continue;
+        if (gap < best) near.set(n, new Set());
+        best = gap;
+        near.get(n)!.add(c.name);
+      }
+    }
+  });
+  for (const c of columns) {
+    const different = [...new Set(c.values)];
+    if (different.length > 12 || different.length > c.values.length * 0.8 + 1) continue;
+    for (const v of different) {
+      const w = plainWords(v).join(" ");
+      if (!w || /^\d+$/.test(w) || named.has(w) || !spoken.includes(` ${w} `)) continue;
+      if (w.length > 2 || new RegExp(`(?<![\\w])${v.replace(/[^\w ]/g, ".")}(?![\\w])`).test(hint.text)) values.add(w);
+    }
+  }
+  return { ...hint, near, values, allColumns: [...new Set(columns.map((c) => c.name))], columns: columns.map((c) => c.name).filter((n) => spoken.includes(` ${plainWords(n).join(" ")} `)) };
+}
+
+/** Limits written into the report's own labels: "50+", "30-49", "under 30". */
+export function labelLimits(labels: string[]): Map<number, Set<string>> {
+  const out = new Map<number, Set<string>>();
+  for (const l of labels) {
+    for (const [n, ops] of hintFrom(l).limits ?? []) out.set(n, ops);
+    const open = /(\d+(?:\.\d+)?)\s?\+/.exec(l) ?? /^\D*(\d+(?:\.\d+)?)\s?(?:-|–|to)\s?\d/.exec(l);
+    if (open) out.set(Number(open[1]), new Set([">=", "<"]));
+  }
+  return out;
+}
+
+/** Ideas a sentence can name, and how each one looks in a recipe. */
+const IDEAS: [RegExp, RegExp, number][] = [
+  [/\b(average|mean|typical)\b/i, /\bmean\(/, 2],
+  [/\bmedian\b/i, /\bmedian\(/, 3],
+  [/\b(percent\w*|share|portion|proportion|%)/i, /sum\(num|\/ 100|\* 100|\bsum\(.*\/|\/.*\bsum\(/, 2],
+  [/\bweekends?\b|\bsaturdays? (or|and) sundays?\b/i, /is_weekend/, 3],
+  [/\b(from today|today (or|through|and|up|until)|next \d+ days|coming \d+ days|days from now)/i, /days_until\([^)]*\) >= 0|>= today/, 2],
+  [/\b(overdue|past|expired|ago|today|tomorrow|yesterday|from now|upcoming|next \d+|due|so far)\b/i, /days_until|today\(/, 1.6],
+  [/\b(day of the month|\d+(st|nd|rd|th))\b/i, /\bday\(/, 2.5],
+  [/\bhours?\b|o.clock|\btime of day\b|\b(am|pm)\b/i, /\bhour\(/, 1.5],
+  [/\b(this|current|last|previous) (month|week|year)\b/i, /today\(\)/, 2.5],
+  [/\bweeks?\b/i, /week_start|iso_week|weeks/, 2],
+  [/\b(business|working|week) ?days?\b/i, /business/, 2.5],
+  [/\b(months?|monthly)\b/i, /month|-\d\d-01'/, 1.2],
+  [/\b(highest|largest|biggest|greatest|longest|most|top|best|latest|newest|recent|last|maximum|lowest|smallest|earliest|cheapest|oldest|first|fewest|least|minimum|shortest)\b/i, /\bdesc\b|"sort"|max\(|min\(|dedupe|limit/, 1.5],
+  [/\b(different|distinct|unique|duplicates?|repeated|once)\b/i, /dedupe|count_distinct|summarize/, 1.5],
+  [/\b(upper ?case|capitals?|upper)\b/i, /upper\(/, 2],
+  [/\b(lower ?case|lower)\b/i, /lower\(/, 2],
+  [/\b(spaces?|trim|clean|tidy)\b/i, /trim\(/, 1],
+  [/\b(empty|blank|missing|without)\b/i, /is_empty|is_null|coalesce|anti/, 1.5],
+  [/\b(for|in|of|per) (each|every)\b/i, /summarize|dedupe/, 1.2],
+  [/\b(per|each|every|by)\b/i, /summarize|dedupe|sort/, 0.5],
+  [/\b(how many|number of|count)\b/i, /count|sum\(if/, 1],
+  [/\b(total|sum|summed|add up|altogether)\b/i, /sum\(/, 1],
+];
+
+/** How much a recipe disagrees with the sentence: 0 when everything in it was asked for. */
+export function disagreement(recipe: Recipe, hint: Hint): number {
+  if (!hint.text.trim()) return 0;
+  const steps = recipe.steps.filter((s) => !(s.op === "derive" && "original_order" in s.set));
+  const text = JSON.stringify(steps);
+  let d = 0;
+  for (const [said, done, weight] of IDEAS) {
+    const [a, b] = [said.test(hint.text), done.test(text)];
+    if (a && !b) d += weight;
+    else if (b && !a) d += weight * 0.5;
+  }
+  const exprs = steps.flatMap((s) => (s.op === "filter" ? [s.where] : s.op === "derive" || s.op === "summarize" ? Object.values(s.set) : s.op === "limit" ? [String(s.n)] : []));
+  const signs = exprs.join(" ; ");
+  const used = new Set<number>();
+  const spokenFor = exprs.join(" ").toLowerCase();
+  for (const v of hint.values ?? []) {
+    const [c, yes] = v.split("=");
+    if (yes ? !new RegExp(`${c.toLowerCase()}\\W+== '${yes}'`).test(spokenFor) : !plainWords(spokenFor).join(" ").includes(v)) d += 1;
+  }
+  for (const e of exprs) {
+    const plain = e.replace(/(?:round|floor|ceil)\((.*), \d+\)$/, "$1").replace(/'(?:[^'\\]|\\.)*'/g, (q) => {
+      const inner = q.slice(1, -1).toLowerCase();
+      if (/^[\s\W]*$/.test(inner)) return " ";
+      if (/^\d{4}-\d{2}-\d{2}/.test(inner)) return hint.text.includes(inner.slice(0, 10)) || /\b(january|february|march|april|may|june|july|august|september|october|november|december|quarter|year|since)\b|\b20\d\d\b(?!-)/i.test(hint.text) ? " " : ((d += 1.2), " ");
+      const parts = inner.split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
+      if (!parts.every((w) => hint.words.has(w) || [...hint.words].some((h) => h.length > 3 && (w.startsWith(h.slice(0, -1)) || h.startsWith(w.slice(0, -1)))))) d += 1.3;
+      return " ";
+    });
+    for (const m of plain.matchAll(/(?<![\w`])\d+(?:\.\d+)?/g)) {
+      const n = Number(m[0]);
+      used.add(n);
+      if (hint.numbers.has(n) || n === 0 || n === 1 || (n === 100 && /[*/] 100\b/.test(plain))) continue;
+      // A percentage is often written as a factor.
+      if ([...hint.numbers].some((h) => Math.abs(1 + h / 100 - n) < 1e-9 || Math.abs(1 - h / 100 - n) < 1e-9 || Math.abs(h / 100 - n) < 1e-9)) {
+        hint.numbers.forEach((h) => used.add(h));
+        continue;
+      }
+      d += 1.3;
+    }
+  }
+  // Columns the sentence names should be the ones at work, and the others mostly shouldn't.
+  if (hint.columns?.length) {
+    const body = JSON.stringify(steps.filter((s) => s.op !== "select" && s.op !== "rename").map((s) => ({ ...s, from: undefined, with: undefined, as: undefined })));
+    const uses = (c: string) => new RegExp(`(?<![\\p{L}\\p{N}_])${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "u").test(body);
+    const shown = new Set(recipe.outputs.flatMap((o) => (o.kind === "file" ? (o.columns ?? []) : [])));
+    for (const c of hint.allColumns ?? []) {
+      if (hint.columns.includes(c)) d += uses(c) ? 0 : shown.has(c) ? 0.2 : 0.7;
+      else if (uses(c)) d += 0.6;
+    }
+  }
+  // "Biggest first" holds next month too, even when this file came that way already.
+  const sorts = steps.filter((s, i) => s.op === "sort" && steps[i + 1]?.op !== "dedupe" && !(s.by.length === 1 && /^(original|group)_order$/.test(s.by[0])));
+  const last = sorts.at(-1);
+  if (hint.order) {
+    const by = last?.op === "sort" ? last.by[0] : undefined;
+    if (!by) d += 2.5;
+    else {
+      if (hint.order !== "some" && by.endsWith(" desc") !== (hint.order === "down")) d += 2;
+      const name = plainWords(by.replace(/ desc$/, "").replace(/^num\(|\)$/g, ""));
+      const spoken = plainWords(hint.orderWords ?? "");
+      if (spoken.some((w) => w.length > 3 && hint.allColumns?.some((c) => plainWords(c).includes(w))) && !name.some((w) => spoken.some((x) => x === w || x === `${w}s` || w === `${x}s`))) d += 1;
+    }
+  } else if (last?.op === "sort" && !/"limit"/.test(text) && hint.text && !/month|week|year|date|day/i.test(last.by[0])) d += 0.8;
+  if (/\bago\b/i.test(hint.text) && /days_until\([^)]*\) [<>]=? [1-9]/.test(signs)) d += 1.5;
+  if (hint.window === "ahead" && /days_until\([^)]*\) [<>]=? -\d/.test(signs)) d += 1.5;
+  for (const [n, cols] of hint.near ?? [])
+    for (const m of exprs.join(" ; ").matchAll(new RegExp(`([^;]{0,60}?) (?:<=|>=|<|>|==) ${String(n).replace(".", "\\.")}(?![\\d.])`, "g"))) if (!/days_until|count|group_|between/.test(m[1]) && ![...cols].some((c) => m[1].includes(c))) d += 0.8;
+  // "Older than 10 days" counts back from today, so the sign and the comparison both turn round.
+  for (const [n, ops] of hint.limits ?? [])
+    for (const m of signs.matchAll(new RegExp(`days_until\\([^)]*\\) (<=|>=|<|>) -${n}(?!\\d)`, "g"))) if (!ops.has(({ "<=": ">=", ">=": "<=", "<": ">", ">": "<" } as Record<string, string>)[m[1]])) d += 0.8;
+  for (const [n, ops] of hint.limits ?? [])
+    for (const m of exprs.join(" ; ").matchAll(new RegExp(`(days_until\\([^)]*\\) )?(<=|>=|<|>) -?${String(n).replace(".", "\\.")}(?![\\d.])`, "g"))) if (!m[1] && !ops.has(m[2])) d += 0.8;
+  for (const n of hint.numbers) if (!used.has(n) && n !== hint.digits) d += 1.6;
+  return d;
+}

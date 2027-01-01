@@ -1,0 +1,69 @@
+/** One lesson from start to finish: learn, ask, take the answer in, learn again. */
+import { profileTable, schemaOf } from "../profile";
+import type { InputSchemas } from "../recipe/engine";
+import type { Table } from "../table";
+import { agreeing, keyOfTable, nextQuestion, type Question, type Settled } from "./ask";
+import { hintFrom } from "./hint";
+import { learn, readReport, type Lesson, type TeachInput, type TeachReport } from "./learn";
+
+export type Session = {
+  inputs: TeachInput[];
+  report: TeachReport;
+  hint?: string;
+  now?: string;
+  lessons: Lesson[];
+  settled: Settled[];
+  /** The files and report with every answered row added. */
+  grown: { inputs: TeachInput[]; report: TeachReport };
+  question?: Question;
+  asked: number;
+  ms: number;
+};
+export type Answer = { option: number } | { table: Table } | "none" | "skip";
+
+const KEEP = 60;
+export const schemasOf = (inputs: TeachInput[]): InputSchemas => Object.fromEntries(inputs.map((i) => [i.slot, schemaOf(profileTable(i.table))]));
+
+export function begin(inputs: TeachInput[], report: TeachReport, o: { hint?: string; now?: string } = {}): Session {
+  const r = learn(inputs, report, { ...o, keep: KEEP });
+  const s: Session = { inputs, report, ...o, lessons: r.lessons, settled: [], grown: { inputs, report }, asked: 0, ms: r.ms };
+  return { ...s, question: ask(s) };
+}
+
+const ask = (s: Session) => nextQuestion(s.lessons, s.grown.inputs, schemasOf(s.inputs), { now: s.now, hint: hintFrom(s.hint ?? ""), seed: s.asked + 1 });
+
+/** Takes one answer in. The answered row joins the example, so the search sees it too. */
+export function answer(s: Session, a: Answer): Session {
+  const q = s.question;
+  if (!q) return s;
+  const started = Date.now();
+  // "That can't happen here": no answer, so try another row.
+  if (a === "skip") {
+    const next = { ...s, asked: s.asked + 1, question: undefined };
+    return { ...next, question: ask(next) };
+  }
+  const schemas = schemasOf(s.inputs);
+  const table: Table | undefined = a === "none" ? undefined : "table" in a ? a.table : { columns: q.options[a.option].columns, rows: q.options[a.option].rows };
+  const settled: Settled[] = s.settled.length ? [...s.settled] : [{ tables: Object.fromEntries(s.inputs.map((i) => [i.slot, i.table])), key: undefined }];
+  let grown = s.grown;
+  if (table) {
+    const chosen = a !== "none" && "option" in a ? q.options[a.option].key : keyOfTable(table);
+    settled.push({ tables: q.tables, key: chosen });
+    grown = { inputs: s.inputs.map((i) => ({ ...i, table: q.tables[i.slot] })), report: { ...s.report, table } };
+  } else settled.push({ tables: q.tables, not: q.options.map((x) => x.key) });
+  const kept = agreeing(s.lessons, settled, schemas, s.now);
+  const original = { columns: readReport(s.report).table.columns };
+  const fits = !table || original.columns.join("\u0001") === table.columns.join("\u0001") || readReport(s.report, true).table.columns.join("\u0001") === table.columns.join("\u0001");
+  const again = fits ? learn(grown.inputs, grown.report, { hint: s.hint, now: s.now, keep: KEEP, settled, budgetMs: 3000, original: { inputs: s.inputs, report: s.report } }).lessons : [];
+  const seen = new Set<string>();
+  const lessons = [...again, ...kept].filter((l) => {
+    const k = JSON.stringify(l.recipe);
+    return seen.has(k) ? false : (seen.add(k), true);
+  }).sort((x, y) => x.cost - y.cost).slice(0, KEEP);
+  // An answer no rule can meet: keep what there was, and stop asking.
+  if (!lessons.length) return { ...s, question: undefined, asked: s.asked + 1, ms: s.ms + Date.now() - started };
+  const next: Session = { ...s, lessons, settled, grown, asked: s.asked + 1, question: undefined, ms: s.ms };
+  next.question = ask(next);
+  next.ms += Date.now() - started;
+  return next;
+}

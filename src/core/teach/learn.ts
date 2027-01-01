@@ -1,0 +1,740 @@
+/**
+ * Teach by example: from the files someone started with and the report they
+ * made, work out the recipe that turns one into the other. No model is used.
+ * The search proposes; FORGE's own engine has to reproduce the report exactly
+ * before a recipe is offered.
+ */
+import { decode, type Format } from "../codec";
+import { profileTable, schemaOf } from "../profile";
+import { compileRecipe, runPlan } from "../recipe/engine";
+import { roundTo } from "../recipe/functions";
+import { printName } from "../recipe/expr";
+import type { FileShape, Recipe, Step } from "../recipe/schema";
+import { isRecord, type Json, type Row, type Table } from "../table";
+import { cellKey, clockFeatures, spelledDates, columnFeatures, derived, pairFeatures, feature, type Feature } from "./features";
+import { atomsFor, has, type Atom } from "./filters";
+import { disagreement, hintFrom, labelLimits, readAgainst, type Hint } from "./hint";
+import { agreeing, type Settled } from "./ask";
+import { nameBonus } from "./formulas";
+import { explainRows, type Report, type RowPlan } from "./rows";
+
+export type TeachInput = { slot: string; format: Format; table: Table };
+export type TeachReport = { name: string; format: Format; text: string; /** the cells, when answers have been added since the file was written */ table?: Table };
+export type Lesson = { recipe: Recipe; cost: number; anyOrder: boolean };
+export type TeachResult = { lessons: Lesson[]; tried: number; ms: number };
+
+type View = { steps: Step[]; from: string; table: Table; cost: number; used: Set<string> };
+type Shape = { shape?: FileShape; table: Table };
+
+/** Reads the finished report, whatever JSON shape it has. */
+export function readReport(r: TeachReport, asRow = false): Shape {
+  if (r.format === "json") {
+    const v = JSON.parse(r.text) as Json;
+    if (Array.isArray(v)) {
+      if (v.every(isRecord)) return { table: { columns: [...new Set(v.flatMap((x) => Object.keys(x as object)))], rows: v as Row[] } };
+      return { table: { columns: ["value"], rows: v.map((x) => ({ value: x })) }, shape: { values: "value" } };
+    }
+    if (isRecord(v)) {
+      const inner = Object.values(v);
+      const plain = inner.every((x) => x === null || typeof x !== "object");
+      const kinds = new Set(inner.map((x) => typeof x));
+      if (!asRow && plain && kinds.size === 1 && inner.length > 0 && kinds.has("number")) return { table: { columns: ["key", "value"], rows: Object.entries(v).map(([key, value]) => ({ key, value })) }, shape: { map: { key: "key", value: "value" } } };
+      if (plain) return { table: { columns: Object.keys(v), rows: [v] }, shape: "row" };
+    }
+    throw new Error("This JSON isn't a list of rows or a simple object, so it can't be learned yet.");
+  }
+  const t = decode(r.text, r.format).table;
+  if (r.format === "text") return { table: { columns: ["line"], rows: t.rows.map((x) => ({ line: x.line })) }, shape: { values: "line" } };
+  return { table: t };
+}
+
+const reportOf = (t: Table): Report => {
+  const values = t.columns.map((c) => t.rows.map((r) => (Object.hasOwn(r, c) ? r[c] : null)));
+  return { columns: t.columns, values, keys: values.map((v) => v.map(cellKey)), rows: t.rows.length };
+};
+
+export function learn(inputs: TeachInput[], report: TeachReport, options: LearnOptions = {}): TeachResult {
+  const facts = report.format === "json" && JSON.stringify(readReport(report).shape) !== JSON.stringify(readReport(report, true).shape);
+  const first = learnShape(inputs, report, facts ? { ...options, budgetMs: options.budgetMs ?? 4000 } : options, false);
+  // {"rows": 7, "total": 664} is one row of facts; {"Oslo": 7, "Bergen": 4} is a list. Both are tried.
+  if (!facts) return first;
+  const second = learnShape(inputs, report, { ...options, budgetMs: options.budgetMs ?? 4000 }, true);
+  // A column called "2027-10" is far likelier to be a value from the file than a name someone chose.
+  if (readReport(report, true).table.columns.some((c) => /\d/.test(c))) for (const l of second.lessons) l.cost += 5;
+  return { lessons: [...first.lessons, ...second.lessons].sort((a, b) => a.cost - b.cost).slice(0, options.keep ?? 12), tried: first.tried + second.tried, ms: first.ms + second.ms };
+}
+export type LearnOptions = { hint?: string; budgetMs?: number; keep?: number; now?: string; settled?: Settled[]; /** the example before any answers, which must still come out right */ original?: { inputs: TeachInput[]; report: TeachReport } };
+
+function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOptions, asRow: boolean): TeachResult {
+  const started = Date.now();
+  const deadline = started + (options.budgetMs ?? 8000);
+  const hint = readAgainst(hintFrom(options.hint ?? ""), inputs.flatMap((i) => i.table.columns.map((name) => ({ name, values: i.table.rows.map((r) => r[name]).filter((v): v is string => typeof v === "string") }))));
+  const shape = readReport(report, asRow);
+  if (report.table) {
+    if (report.table.columns.join("\u0001") !== shape.table.columns.join("\u0001")) return { lessons: [], tried: 0, ms: 0 };
+    shape.table = report.table;
+  }
+  const full = reportOf(shape.table);
+  // 1, 2, 3 … down the page is a position, not something read from the file.
+  const places = full.columns.filter((c, j) => full.rows > 2 && full.columns.length > 1 && full.keys[j].every((k, i) => k === `#${i + 1}`) && (/rank|position|place|^(no|nr|number|#)$/i.test(c) || !inputs.some((i) => i.table.columns.some((d) => i.table.rows.slice(0, full.rows).every((r, n) => cellKey(r[d]) === `#${n + 1}`)))));
+  const want = places.length ? reportOf({ columns: shape.table.columns.filter((c) => !places.includes(c)), rows: shape.table.rows }) : full;
+  const before = options.original && { want: reportOf(readReport(options.original.report, asRow).table), tables: Object.fromEntries(options.original.inputs.map((i) => [i.slot, i.table])) };
+  const json = report.format === "json";
+  const holds = (recipe: Recipe, anyOrder: boolean) => reproduces(recipe, schemas, tables, full, json && !report.table, anyOrder, now) && (!before || reproduces(recipe, schemas, before.tables, before.want, json, anyOrder, now));
+  const spelled = new Set(want.values.flat().filter((v): v is string => typeof v === "string"));
+  const dress = json ? [] : dressing(before?.want ?? full);
+  hint.labels = labelLimits(want.columns.flatMap((_, j) => [...new Set(want.values[j].filter((v): v is string => typeof v === "string" && !want.keys[j][want.values[j].indexOf(v)].startsWith("#")))]).filter((v) => /\d/.test(v) && v.length < 24 && !/^\d{4}-\d/.test(v)).slice(0, 40));
+  const lessons: Lesson[] = [];
+  let tried = 0;
+  const now = options.now;
+  const tables = Object.fromEntries(inputs.map((i) => [i.slot, i.table]));
+  const schemas = Object.fromEntries((options.original?.inputs ?? inputs).map((i) => [i.slot, schemaOf(profileTable(i.table))]));
+  const seen = new Set<string>();
+
+  const offer = (view: View, steps: Step[], cost: number, anyOrder: boolean) => {
+    const recipe: Recipe = {
+      inputs: inputs.filter((i) => view.used.has(i.slot)).map((i) => ({ slot: i.slot, format: i.format })),
+      steps: [...rounded(trim([...view.steps, ...steps]), hint), ...(places.length ? [{ op: "derive" as const, set: Object.fromEntries(places.map((c) => [c, "row_number()"])) }] : [])],
+      outputs: [{ kind: "file", name: report.name, format: report.format, columns: shape.table.columns, ...(shape.shape ? { shape: shape.shape } : {}) }],
+    };
+    const key = JSON.stringify(recipe);
+    if (seen.has(key)) return;
+    seen.add(key);
+    tried++;
+    if (holds(recipe, anyOrder)) {
+      const lesson: Lesson = { recipe: dressed(recipe, dress, schemas, before?.tables ?? tables, before?.want ?? full, now), cost: cost + view.cost + disagreement(recipe, hint), anyOrder };
+      if (!options.settled?.length || agreeing([lesson], options.settled, schemas, now).length) lessons.push(lesson);
+    }
+  };
+
+  const views = [...baseViews(inputs, schemas, tables), ...repeatViews(inputs, want, hint, schemas, tables)];
+  const cheapest = () => lessons.reduce((s, l) => Math.min(s, l.cost), Infinity);
+  const explain = (view: View, quick: boolean, slice: number) => {
+    let stop = deadline;
+    if (!want.rows || !want.columns.length || !view.table.rows.length) return;
+    const raw = [...columnFeatures(view.table)];
+    raw.push(...clockFeatures(raw, now));
+    const all = [...raw, ...derived(raw), ...spelledDates(raw, spelled)];
+    const n = view.table.rows.length;
+    const asRows = () => {
+      for (const p of explainRows(want, all, n, { hint, best: true, deadline: stop, quick, filterFeatures: [...raw, ...all.filter((f) => !f.column && f.cost < 3.4).slice(0, 90), ...pairFeatures(raw)] })) offer(view, rowSteps(p, view, want, report.format), p.cost, !!p.anyOrder);
+    };
+    const asGroups = () => {
+      for (const g of explainGroups(want, view, raw, all, hint, stop, cheapest() - view.cost, quick)) offer(view, g.steps(report.format), g.cost, g.anyOrder);
+    };
+    // One line of totals is almost never one row copied out.
+    for (const go of want.rows === 1 && n > 2 ? [asGroups, asRows] : [asRows, asGroups]) {
+      // Each way of reading the report gets its own share of the time.
+      stop = Math.min(deadline, Date.now() + slice);
+      go();
+    }
+  };
+  const size = (v: View) => v.cost;
+  // Every way of combining the files gets a turn before any gets a long one. Labels by range and
+  // other if-else columns take longest, so they wait until the plain readings are in.
+  views.sort((a, b) => size(a) - size(b));
+  const budget = options.budgetMs ?? 8000;
+  for (const [quick, slice, enough] of [[true, Math.max(250, budget / 14), Infinity], [true, budget / 3, 14], [false, budget / 2, 14]] as const) {
+    if (cheapest() <= enough && enough < Infinity) break;
+    for (const v of views) {
+      if (Date.now() > deadline || v.cost > cheapest() + 2) break;
+      if (enough === Infinity && v.cost > views[0].cost + 5) break;
+      // A good plain reading makes the far-fetched combinations not worth the wait.
+      if (v.cost > views[0].cost + (inputs.length > 1 ? 7 : 2) && cheapest() < views[0].cost + 13) break;
+      explain(v, quick, slice);
+    }
+  }
+  // Conditions about a row's group: duplicates, the top of each team, more than two orders.
+  const until = lessons.length ? Math.min(deadline, Date.now() + 1500) : deadline;
+  if (!lessons.length || cheapest() > 9)
+    for (const v of views.slice(0, 6)) {
+      if (Date.now() > until) break;
+      for (const e of groupViews(v, schemas, tables)) {
+        if (Date.now() > until || e.cost > cheapest() + 1) break;
+        const raw = columnFeatures(e.table);
+        raw.push(...clockFeatures(raw, now));
+        for (const p of explainRows(want, [...raw, ...derived(raw, 60)], e.table.rows.length, { hint, deadline: until, keep: 4, quick: true })) offer(e, rowSteps(p, e, want, report.format), p.cost, !!p.anyOrder);
+      }
+    }
+  // An average that came out even may still have been rounded; the next one will tell.
+  if (hint.digits === undefined) {
+    const shown = Math.max(0, ...want.values.flat().map((v) => /^-?\d+\.(\d+)$/.exec(String(v ?? "").trim())?.[1].length ?? 0));
+    if (shown <= 2)
+      for (const l of lessons.sort((a, b) => a.cost - b.cost).slice(0, 8))
+        for (const places of new Set([shown, 1, 2])) {
+          if (places < shown) continue;
+          const recipe = { ...l.recipe, steps: rounded(l.recipe.steps, { ...hint, digits: places }, places === Math.max(shown, places) && places > 0) };
+          const key = JSON.stringify(recipe);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          if (!holds(recipe, l.anyOrder)) continue;
+          const lesson = { ...l, recipe, cost: l.cost + (places === 2 && shown === 1 ? -0.3 : places === shown ? -0.2 : 0.4) };
+          if (!options.settled?.length || agreeing([lesson], options.settled, schemas, now).length) lessons.push(lesson);
+        }
+  }
+  lessons.sort((a, b) => a.cost - b.cost);
+  return { lessons: lessons.slice(0, options.keep ?? 12), tried, ms: Date.now() - started };
+}
+
+type Dress = { column: string; expr: string };
+/** How the report writes its numbers: 12.50, 1,234.00, $8.00, 45%. */
+function dressing(want: Report): Dress[] {
+  const out: Dress[] = [];
+  want.columns.forEach((column, j) => {
+    const vs = want.values[j].filter((v): v is string => typeof v === "string" && v !== "");
+    if (!vs.length || want.keys[j].some((k) => k !== "" && !k.startsWith("#"))) return;
+    const m = vs.map((v) => /^([^\d\s.,-]*)(-?\d[\d,]*)(?:\.(\d+))?(\s?%)?$/.exec(v));
+    if (m.some((x) => !x)) return;
+    const one = (k: 1 | 4) => new Set(m.map((x) => x![k] ?? "")).size === 1;
+    if (!one(1) || !one(4)) return;
+    const places = new Set(m.map((x) => x![3]?.length ?? 0));
+    const [before, after, commas] = [m[0]![1], m[0]![4] ?? "", m.some((x) => x![2].includes(","))];
+    const even = places.size === 1 && [...places][0] > 0 && vs.some((v) => /\.\d*0$/.test(v.replace(/\s?%$/, "")));
+    if (!before && !after && !commas && !even) return;
+    const plain = `num(${printName(column)})`;
+    const body = places.size === 1 ? `fixed(${plain}, ${[...places][0]}${commas ? ", ','" : ""})` : plain;
+    const q = (s: string) => `'${s.replaceAll("'", "\\'")}'`;
+    out.push({ column, expr: before || after ? `concat(${[before && q(before), body, after && q(after)].filter(Boolean).join(", ")})` : body });
+  });
+  return out;
+}
+
+/** Adds the report's own way of writing numbers, if the plain result is written differently. */
+function dressed(recipe: Recipe, dress: Dress[], schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>, want: Report, now?: string): Recipe {
+  if (!dress.length) return recipe;
+  const run = (r: Recipe) => {
+    try {
+      const out = runPlan(compileRecipe(r, Object.fromEntries(r.inputs.map((i) => [i.slot, schemas[i.slot]])), { now }), tables, { now }).outputs[0];
+      return out.kind === "file" ? out.table.rows : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const wrong = (rows: Row[] | undefined, c: string) => !rows || JSON.stringify(rows.map((r) => String(r[c] ?? "")).sort()) !== JSON.stringify(want.values[want.columns.indexOf(c)].map((v) => String(v ?? "")).sort());
+  const plain = run(recipe);
+  const need = dress.filter((d) => wrong(plain, d.column));
+  if (!need.length) return recipe;
+  const next = { ...recipe, steps: [...recipe.steps, { op: "derive" as const, set: Object.fromEntries(need.map((d) => [d.column, d.expr])) }] };
+  const rows = run(next);
+  return need.every((d) => !wrong(rows, d.column)) ? next : recipe;
+}
+
+/** Runs the recipe on the real engine and compares every cell. */
+export function reproduces(recipe: Recipe, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>, want: Report, strictTypes: boolean, anyOrder: boolean, now?: string): boolean {
+  try {
+    const used = Object.fromEntries(recipe.inputs.map((i) => [i.slot, schemas[i.slot]]));
+    const out = runPlan(compileRecipe(recipe, used, { now }), tables, { now }).outputs[0];
+    if (out.kind !== "file" || out.table.rows.length !== want.rows) return false;
+    const got = out.table.rows.map((r) => want.columns.map((c) => cellKey(r[c] ?? null)));
+    if (strictTypes) {
+      for (let i = 0; i < got.length && !anyOrder; i++) for (let j = 0; j < want.columns.length; j++) if (typeof (out.table.rows[i][want.columns[j]] ?? null) !== typeof want.values[j][i]) return false;
+    }
+    const expected = Array.from({ length: want.rows }, (_, i) => want.columns.map((_, j) => want.keys[j][i]));
+    const flat = (rows: string[][]) => rows.map((r) => r.join("\u0001"));
+    const [a, b] = [flat(got), flat(expected)];
+    if (anyOrder) {
+      a.sort();
+      b.sort();
+    }
+    return a.every((x, i) => x === b[i]);
+  } catch {
+    return false;
+  }
+}
+
+function build(view: Omit<View, "table">, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View | undefined {
+  try {
+    const recipe: Recipe = { inputs: [...view.used].map((slot) => ({ slot })), steps: view.steps, outputs: [{ kind: "view", type: "table" }] };
+    const out = runPlan(compileRecipe(recipe, Object.fromEntries([...view.used].map((s) => [s, schemas[s]]))), tables).outputs[0];
+    if (out.kind !== "view" || !out.table.rows.length || out.table.rows.length > 20000) return undefined;
+    return { ...view, table: { columns: out.table.columns, rows: out.table.rows } };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Each file by itself, files stacked together, and files matched up by a shared column. */
+function baseViews(inputs: TeachInput[], schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View[] {
+  const out: View[] = [];
+  const keep = (v: View | undefined) => v && out.push(v);
+  for (const i of inputs) {
+    const v: View = { steps: [], from: i.slot, table: i.table, cost: (inputs.length - 1) * 2.5, used: new Set([i.slot]) };
+    out.push(v);
+    for (const c of i.table.columns)
+      if (i.table.rows.some((r) => Array.isArray(r[c]))) keep(build({ steps: [{ op: "unnest", from: i.slot, column: c, as: "items" }], from: "items", cost: v.cost + 1.5, used: v.used }, schemas, tables));
+  }
+  for (const i of inputs)
+    for (const c of i.table.columns)
+      for (const sep of ["; ", ";", ", ", ",", "|", " "]) {
+        const cells = i.table.rows.map((r) => r[c]).filter((v): v is string => typeof v === "string" && v !== "");
+        if (cells.filter((v) => v.includes(sep)).length < Math.max(1, cells.length * 0.3)) continue;
+        keep(build({ steps: [{ op: "derive", from: i.slot, set: { item: `split(${printName(c)}, '${sep}')` } }, { op: "unnest", column: "item", as: "items" }], from: "items", cost: (inputs.length - 1) * 2.5 + 2.5 + (sep === " " ? 4 : 0), used: new Set([i.slot]) }, schemas, tables));
+        break;
+      }
+  const same = inputs.filter((i) => i.table.columns.join("\u0001") === inputs[0].table.columns.join("\u0001"));
+  if (same.length > 1 && same.length === inputs.length) keep(build({ steps: same.slice(1).map((s, k) => ({ op: "union" as const, ...(k === 0 ? { from: same[0].slot } : {}), with: s.slot })), from: "", cost: 1, used: new Set(same.map((s) => s.slot)) }, schemas, tables));
+  const pair = (left: View, right: TeachInput, depth: number) => {
+    const joins: { on: Record<string, string>; cost: number }[] = [];
+    const sets = new Map(right.table.columns.map((c) => [c, new Set(right.table.rows.map((r) => cellKey(r[c])).filter(Boolean))]));
+    for (const a of left.table.columns) {
+      const mine = new Set(left.table.rows.map((r) => cellKey(r[a])).filter(Boolean));
+      if (!mine.size) continue;
+      for (const [b, theirs] of sets) {
+        let shared = 0;
+        for (const k of mine) if (theirs.has(k)) shared++;
+        if (shared < Math.min(mine.size, theirs.size) * 0.5 || shared === 0) continue;
+        if (left.used.has(right.slot) && a === b) continue;
+        const named = nameBonus(a, b) < -0.8 ? 0 : nameBonus(`${right.slot}${b}`, a) < 0 || nameBonus(a, b) < 0 ? 0.6 : 1.8;
+        const unique = theirs.size === right.table.rows.length ? 0 : mine.size === left.table.rows.length ? 0.3 : 1;
+        joins.push({ on: { [a]: b }, cost: 1.5 + named + unique });
+      }
+    }
+    joins.sort((x, y) => x.cost - y.cost);
+    if (joins.length > 1 && joins[0].cost < 2.6 && joins[1].cost < 2.6) joins.splice(1, 0, { on: { ...joins[0].on, ...joins[1].on }, cost: joins[0].cost + 0.8 });
+    for (const j of joins.slice(0, 4))
+      for (const kind of ["inner", "left", "semi", "anti"] as const) {
+        const as = `joined_${depth}`;
+        const v = build({ steps: [...left.steps, { op: "join", from: left.from || undefined, with: right.slot, on: j.on, kind, as }], from: as, cost: left.cost - 1.5 * (left.used.has(right.slot) ? 0 : 1) + j.cost + (kind === "inner" ? 0.2 : kind === "left" ? 0 : 0.6), used: new Set([...left.used, right.slot]) }, schemas, tables);
+        // When every row matches, inner and left are the same table.
+        if (v && !(kind === "inner" && out.some((o) => o.from === as && o.table.rows.length === v.table.rows.length && JSON.stringify(o.steps).replace('"left"', '"inner"') === JSON.stringify(v.steps)))) out.push(v);
+      }
+  };
+  if (inputs.length > 1) {
+    const singles = out.filter((v) => !v.steps.length);
+    for (const v of singles) for (const i of inputs) if (!v.used.has(i.slot)) pair(v, i, 1);
+    if (inputs.length > 2) for (const v of out.filter((x) => x.used.size === 2 && x.from === "joined_1").sort((a, b) => a.cost - b.cost).slice(0, 8)) for (const i of inputs) if (!v.used.has(i.slot)) pair(v, i, 2);
+  }
+  for (const v of out.filter((x) => !x.steps.length).slice(0, 2)) pair({ ...v, cost: v.cost + 1 }, inputs.find((i) => i.slot === v.from)!, 1);
+  return out;
+}
+
+/** One row for each date something repeats on, when the report is longer than the file. */
+function repeatViews(inputs: TeachInput[], want: Report, hint: Hint, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View[] {
+  const out: View[] = [];
+  const dates = want.values.flat().filter((v): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v));
+  if (!dates.length) return out;
+  const last = dates.reduce((a, b) => (b > a ? b : a)).slice(0, 10);
+  for (const i of inputs) {
+    if (want.rows <= i.table.rows.length) continue;
+    const days = columnFeatures(i.table).filter((f) => f.column && f.days);
+    const plain = columnFeatures(i.table).filter((f) => f.column && !f.days && !f.nums && f.values.every((v) => typeof v === "string" && /^(none|once|never|daily|weekly|monthly|yearly|weekdays?|days?|weeks?|months?|\d+ (days?|weeks?|months?)|biweekly|fortnight|quarterly)?$/i.test(v)));
+    for (const start of days)
+      for (const until of [...days.filter((d) => d !== start).map((d) => d.expr), ...[...(hint.dates ?? []).filter((d) => d > last), last].map((d) => `'${d}'`)])
+        for (const every of [...plain.map((f) => f.expr), ..."week,2 weeks,day,weekday,month,3 weeks,4 weeks,quarter,year".split(",").map((e) => `'${e}'`)]) {
+          const v = build({ steps: [{ op: "occurrences", from: i.slot, start: start.expr, every, until, as: "dates" } as Step], from: "dates", cost: 3 + (inputs.length - 1) * 2.5 + (until.startsWith("'") ? 1 : 0), used: new Set([i.slot]) }, schemas, tables);
+          if (v && v.table.rows.length >= want.rows) out.push(v);
+        }
+  }
+  return out;
+}
+
+/** The table with facts about each row's group beside it. */
+function groupViews(v: View, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View[] {
+  const out: View[] = [];
+  const raw = columnFeatures(v.table).filter((f) => f.column && v.table.columns.includes(f.column));
+  const keys = raw.filter((f) => new Set(f.keys).size < f.keys.length);
+  const sets = [...keys.map((k) => [k]), ...keys.slice(0, 5).flatMap((a, i) => keys.slice(i + 1, 5).map((b) => [a, b]))];
+  for (const k of sets) {
+    const facts: [string, string, number][] = [["group_rows", "count()", 1]];
+    for (const f of raw) {
+      if (k.includes(f)) continue;
+      if (f.nums) facts.push([`group_max_${f.column}`, `max(num(${f.expr}))`, 1], [`group_min_${f.column}`, `min(num(${f.expr}))`, 1.2], [`group_mean_${f.column}`, `mean(num(${f.expr}))`, 1.4], [`group_total_${f.column}`, `sum(num(${f.expr}))`, 1.3]);
+      else if (f.days && !f.values.some((x) => typeof x === "string" && x.includes("/"))) facts.push([`group_last_${f.column}`, `max(${f.expr})`, 1], [`group_first_${f.column}`, `min(${f.expr})`, 1.2]);
+      const different = new Set(f.keys).size;
+      if (different > 1) facts.push([`group_different_${f.column}`, `count_distinct(${f.expr})`, 1.6]);
+      if (different > 1 && different <= 8 && !f.nums) for (const x of new Set(f.values.map((y) => (typeof y === "string" ? y : "")))) if (x) facts.push([`group_with_${x}`.replace(/[^\w]+/g, "_").slice(0, 40), `sum(if(${f.expr} == '${x.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}', 1, 0))`, 1.8]);
+    }
+    const by = k.map((f) => f.column!);
+    const view = build({ steps: [...v.steps, { op: "summarize", from: v.from || undefined, by, set: Object.fromEntries(facts.slice(0, 40).map(([n, e]) => [n, e])), as: "groups" }, { op: "join", from: v.from || undefined, with: "groups", on: by, kind: "left", as: "with_groups" }], from: "with_groups", cost: v.cost + 2.5 + 0.8 * by.length, used: v.used }, schemas, tables);
+    if (view) out.push(view);
+  }
+  return out.sort((a, b) => a.cost - b.cost);
+}
+
+/** "To 1 decimal": said aloud, even if every figure in this report happened to be exact. */
+function rounded(steps: Step[], hint: Hint, money = false): Step[] {
+  if (hint.digits === undefined) return steps;
+  const fix = (e: string): string => /^round\((?:[^,]|, (?!\d+\)$))*\)$/.test(e) && hint.digits! > 0 ? `${e.slice(0, -1)}, ${hint.digits})` : ((/^mean\(|\/(?! 100\b)/.test(e) || (money && / [*+-] /.test(e))) && !/^(round|if|concat|upper|join)\(|^days_|^-?\w+ - \w+days/.test(e) && !/round\(/.test(e) ? `round(${e}, ${hint.digits})` : e);
+  return steps.map((s) => (s.op === "derive" || s.op === "summarize" ? { ...s, set: Object.fromEntries(Object.entries(s.set).map(([k, e]) => [k, fix(e)])) } : s));
+}
+
+/** Group facts nobody used are left out of the finished recipe. */
+function trim(steps: Step[]): Step[] {
+  const text = JSON.stringify(steps.map((s) => (s.op === "summarize" && s.as === "groups" ? { ...s, set: {} } : s)));
+  return steps.map((s) => {
+    if (s.op !== "summarize" || s.as !== "groups") return s;
+    const set = Object.fromEntries(Object.entries(s.set).filter(([k]) => text.includes(k)));
+    return Object.keys(set).length ? { ...s, set } : s;
+  });
+}
+
+const AGG_WORDS: [RegExp, string][] = [[/total|sum|revenue|spent|spend|amount/i, "sum"], [/av(era)?g|mean|typical/i, "mean"], [/count|number|orders|how_?many|qty|n$/i, "count"], [/max|highest|latest|last|top|most/i, "max"], [/min|lowest|earliest|first|least/i, "min"], [/median/i, "median"]];
+
+const bare = (e: string) => e.replace(/^`([\s\S]*)`$/, "$1");
+/** The steps for a report made of rows of `view`. */
+function rowSteps(p: RowPlan, view: View, want: Report, format: Format): Step[] {
+  const steps: Step[] = [];
+  const first = (s: Step) => (steps.length === 0 && !view.steps.length && view.from ? { ...s, from: view.from } : s) as Step;
+  const put = (s: Step) => steps.push(first(s));
+  if (p.where) put({ op: "filter", where: p.where });
+  let back: string[] | undefined;
+  if (p.best) {
+    const natural = p.sort === undefined;
+    if (natural) put({ op: "derive", set: { original_order: "row_number()" }, ...(p.best.byGroup ? { as: "numbered" } : {}) });
+    if (p.best.byGroup) {
+      put({ op: "summarize", by: p.best.by.map(bare), set: { group_order: "min(original_order)" }, as: "group_places" });
+      put({ op: "join", from: "numbered", with: "group_places", on: p.best.by.map(bare), kind: "inner" });
+    }
+    put({ op: "sort", by: [p.best.sort] });
+    put({ op: "dedupe", by: p.best.by, keep: "first" });
+    if (natural) back = [p.best.byGroup ? "group_order" : "original_order"];
+  }
+  return [...steps, ...finish(p, want, format, new Set(view.table.columns), back, steps.length === 0 && !view.steps.length ? view.from : undefined)];
+}
+
+/** Sorting, working out and naming the report's columns. */
+function finish(p: RowPlan, want: Report, format: Format, existing: Set<string>, back?: string[], from?: string): Step[] {
+  const steps: Step[] = [];
+  const typed = (expr: string, j: number) => {
+    if (format !== "json") return expr;
+    const t = typeof want.values[j].find((v) => v !== null);
+    if (t === "number" && !/^(num|round|floor|ceil|sum|count|mean|len|year|month|day|days_between|-?\d)/.test(expr) && !/[+*/-]/.test(expr)) return `num(${expr})`;
+    return expr;
+  };
+  const cols = p.columns.map((c, j) => ({ ...c, expr: typed(c.expr, j) }));
+  const changed = cols.filter((c) => c.expr !== printName(c.name));
+  // Writing over a column another formula still reads would change that formula.
+  const clash = changed.some((c) => existing.has(c.name) && (cols.some((o) => o !== c && o.expr.includes(printName(c.name))) || p.sort?.some((s) => s.includes(printName(c.name)) && !s.startsWith("\u0000"))));
+  const temp = (name: string) => (clash ? `new ${name}` : name);
+  const sortBy = (p.sort?.length ? p.sort : back)?.map((s) => {
+    const m = /^\u0000(\d+)( desc)?$/.exec(s);
+    if (!m) return s;
+    const j = Number(m[1]);
+    const name = printName(changed.includes(cols[j]) ? temp(cols[j].name) : cols[j].name);
+    return (want.keys[j].some((k) => k.startsWith("#")) ? `num(${name})` : name) + (m[2] ?? "");
+  });
+  const put = (s: Step) => steps.push(steps.length === 0 && from ? ({ ...s, from } as Step) : s);
+  if (changed.length) put({ op: "derive", set: Object.fromEntries(changed.map((c) => [temp(c.name), c.expr])) });
+  if (sortBy?.length) put({ op: "sort", by: sortBy });
+  if (p.limit) put({ op: "limit", n: p.limit });
+  if (clash) {
+    put({ op: "select", columns: cols.map((c) => (changed.includes(c) ? temp(c.name) : c.name)) });
+    put({ op: "rename", map: Object.fromEntries(changed.map((c) => [temp(c.name), c.name])) });
+  } else if (p.distinct) put({ op: "select", columns: cols.map((c) => c.name) });
+  if (p.distinct) put({ op: "dedupe" });
+  if (!steps.length && from) put({ op: "select", columns: cols.map((c) => c.name) });
+  return steps;
+}
+
+type GroupPlan = { steps: (format: Format) => Step[]; cost: number; anyOrder: boolean };
+type Agg = { expr: string; fn: string; of: string; cost: number; run: (rows: number[]) => Json };
+
+/** Explains a report with one row per group, such as totals by month. */
+function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[], hint: Hint, deadline: number, best: number, quick = false): GroupPlan[] {
+  const n = view.table.rows.length;
+  const out: GroupPlan[] = [];
+  const sets = new Map<Feature, Set<string>>();
+  const setOf = (f: Feature) => sets.get(f) ?? (sets.set(f, new Set(f.keys)), sets.get(f)!);
+  const copies = want.columns.map((name, j) =>
+    all
+      .filter((f) => want.keys[j].every((k) => setOf(f).has(k)) && setOf(f).size < n + (n < 4 ? 1 : 0))
+      .sort((a, b) => a.cost + 2 * nameBonus(name, a.column) - b.cost - 2 * nameBonus(name, b.column))
+      .slice(0, 3),
+  );
+  const can = want.columns.map((_, j) => j).filter((j) => copies[j].length);
+  const subsets: number[][] = [];
+  const grow = (at: number, acc: number[]) => {
+    if (at === can.length) return void subsets.push(acc);
+    if (acc.length < 4) grow(at + 1, [...acc, can[at]]);
+    grow(at + 1, acc);
+  };
+  if (can.length <= 7) grow(0, []);
+  else subsets.push(can.slice(0, 4), []);
+  const unique = (js: number[]) => new Set(Array.from({ length: want.rows }, (_, i) => js.map((j) => want.keys[j][i]).join("\u0001"))).size === want.rows;
+  const keySets = subsets.filter((s) => s.length < want.columns.length + (want.columns.length === 1 ? 1 : 0) && (s.length ? unique(s) : want.rows === 1));
+  // Names, months and categories make groups; an amount that happens to appear in the file rarely does.
+  const keyish = (s: number[]) => s.reduce((t, j) => t + copies[j][0].cost + nameBonus(want.columns[j], copies[j][0].column) + (copies[j][0].nums && !/id|code|no|year|number/i.test(copies[j][0].column ?? copies[j][0].expr) ? 3 : 0), 0) - 1.2 * s.filter((j) => !copies[j][0].nums).length * 1.5;
+  keySets.sort((a, b) => keyish(a) - keyish(b));
+
+  // What can be added up.
+  const nums = raw.filter((f) => f.nums);
+  const items: { expr: string; values: (number | null)[]; cost: number; column?: string }[] = nums.map((f) => ({ expr: f.column ? `num(${f.expr})` : f.expr, values: f.nums!, cost: f.cost, column: f.column }));
+  const two = nums.slice(0, 8);
+  const zip = (a: Feature, b: Feature, g: (x: number, y: number) => number) => a.nums!.map((x, i) => (x === null || b.nums![i] === null ? null : g(x, b.nums![i]!)));
+  for (let a = 0; a < two.length; a++)
+    for (let b = 0; b < two.length; b++) {
+      if (a === b) continue;
+      if (a < b) {
+        const product = zip(two[a], two[b], (x, y) => x * y);
+        items.push({ expr: `${two[a].expr} * ${two[b].expr}`, values: product, cost: 2.4 });
+        for (const c of two) {
+          if (c === two[a] || c === two[b]) continue;
+          items.push({ expr: `${two[a].expr} * ${two[b].expr} * (1 - ${c.expr} / 100)`, values: product.map((x, i) => (x === null || c.nums![i] === null ? null : x * (1 - c.nums![i]! / 100))), cost: 4.4 });
+          items.push({ expr: `${two[a].expr} * ${two[b].expr} * (1 - ${c.expr})`, values: product.map((x, i) => (x === null || c.nums![i] === null ? null : x * (1 - c.nums![i]!))), cost: 4.4 });
+        }
+        items.push({ expr: `${two[a].expr} + ${two[b].expr}`, values: zip(two[a], two[b], (x, y) => x + y), cost: 2.8 });
+      }
+      items.push({ expr: `${two[a].expr} - ${two[b].expr}`, values: zip(two[a], two[b], (x, y) => x - y), cost: 2.6 });
+    }
+  const days = raw.filter((f) => f.days && f.column).slice(0, 4);
+  for (const a of days) for (const b of days) if (a !== b) items.push({ expr: `days_between(${a.expr}, ${b.expr})`, values: a.days!.map((x, i) => (x === null || b.days![i] === null ? null : b.days![i]! - x)), cost: 2.8 });
+  const some = (rows: number[], v: (number | null)[]) => rows.map((i) => v[i]).filter((x): x is number => x !== null);
+  const aggs: Agg[] = [{ expr: "count()", fn: "count", of: "", cost: 1.2, run: (rows) => rows.length }];
+  for (const it of items.slice(0, 90)) {
+    const c = it.cost;
+    const add = (fn: string, extra: number, run: (xs: number[]) => Json) => aggs.push({ expr: `${fn}(${it.expr})`, fn, of: it.column ?? it.expr, cost: c + extra, run: (rows) => run(some(rows, it.values)) });
+    add("sum", 0.5, (xs) => xs.reduce((a, b) => a + b, 0));
+    add("mean", 0.7, (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null));
+    if (it.column || /^days/.test(it.expr)) {
+      add("max", 0.7, (xs) => (xs.length ? Math.max(...xs) : null));
+      add("min", 0.8, (xs) => (xs.length ? Math.min(...xs) : null));
+      add("median", 1.4, (xs) => {
+        const s = xs.sort((a, b) => a - b);
+        const k = s.length >> 1;
+        return s.length ? (s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2) : null;
+      });
+    }
+  }
+  for (const f of raw) {
+    if (!f.column) continue;
+    const e = f.expr;
+    aggs.push({ expr: `count_distinct(${e})`, fn: "count_distinct", of: f.column, cost: 2.2, run: (rows) => new Set(rows.map((i) => f.keys[i])).size });
+    if (f.keys.includes("")) aggs.push({ expr: `sum(if(is_empty(${e}), 0, 1))`, fn: "count", of: f.column, cost: 3, run: (rows) => rows.filter((i) => f.keys[i] !== "").length });
+    if (f.nums) continue;
+    if (f.days && !f.values.some((v) => typeof v === "string" && v.includes("/"))) {
+      const pick = (rows: number[], up: boolean) => rows.map((i) => f.values[i]).filter((v): v is string => typeof v === "string" && v !== "").reduce<string | null>((a, b) => (a === null || (up ? b > a : b < a) ? b : a), null);
+      aggs.push({ expr: `max(${e})`, fn: "max", of: f.column, cost: 1.7, run: (rows) => pick(rows, true) }, { expr: `min(${e})`, fn: "min", of: f.column, cost: 1.8, run: (rows) => pick(rows, false) });
+    }
+    aggs.push({ expr: `first(${e})`, fn: "first", of: f.column, cost: 2.4, run: (rows) => f.values[rows[0]] ?? null }, { expr: `last(${e})`, fn: "last", of: f.column, cost: 2.6, run: (rows) => f.values[rows.at(-1)!] ?? null });
+    for (const sep of [", ", ",", "; ", " "]) {
+      aggs.push({ expr: `join(list(${e}), '${sep}')`, fn: "list", of: f.column, cost: 2.4 + (sep === ", " ? 0 : 0.3), run: (rows) => rows.map((i) => String(f.values[i] ?? "")).join(sep) });
+    }
+  }
+  // Conditions worth trying before grouping: nothing here depends on the answer.
+  const whole = { n, classOf: new Int32Array(n).fill(-1), need: [] as number[], distinct: true };
+  let conditions: Atom[] | undefined;
+  const allConditions = () => {
+    if (conditions) return conditions;
+    const list = atomsFor([...raw, ...all.filter((f) => /^(month_key|year|weekday|month)\(/.test(f.expr))], whole, hint);
+    for (const f of raw.filter((x) => x.nums && x.column)) {
+      const vs = [...new Set(f.nums!.filter((x): x is number => x !== null))].sort((a, b) => a - b);
+      const marks = new Set<number>([0, ...hint.numbers, ...(vs.length <= 25 ? vs : [])]);
+      for (let i = 1; i < vs.length && vs.length <= 60; i++) {
+        const e = 10 ** Math.floor(Math.log10(Math.max(1e-6, vs[i] - vs[i - 1] || 1)));
+        marks.add(Number((Math.floor(vs[i] / e) * e).toPrecision(10)));
+      }
+      for (const t of marks)
+        for (const op of [">", ">=", "<", "<="] as const) {
+          const bits = new Uint32Array((n + 31) >> 5);
+          let on = 0;
+          f.nums!.forEach((x, i) => {
+            if (x !== null && (op === ">" ? x > t : op === ">=" ? x >= t : op === "<" ? x < t : x <= t)) (bits[i >> 5] |= 1 << (i & 31)), on++;
+          });
+          if (on && on < n) list.push({ expr: `num(${f.expr}) ${op} ${t}`, bits, cost: 3.2 + 0.4 * String(t).replace(/0+$|\./g, "").length + (hint.numbers.has(t) ? -1.5 : 0) + (op.length > 1 ? 0.1 : 0), uses: f.expr });
+        }
+    }
+    return (conditions = list.sort((a, b) => a.cost - b.cost).slice(0, 900));
+  };
+
+  const group = (keys: Feature[], keep?: (i: number) => unknown) => {
+    const ids = new Map<string, number[]>();
+    for (let i = 0; i < n; i++) {
+      if (keep && !keep(i)) continue;
+      const k = keys.map((f) => f.keys[i]).join("\u0001");
+      const g = ids.get(k);
+      if (g) g.push(i);
+      else ids.set(k, [i]);
+    }
+    return ids;
+  };
+  const wordFor = (name: string) => AGG_WORDS.find(([re]) => re.test(name))?.[1];
+  const aggCost = (a: Agg, name: string) => a.cost + (wordFor(name) === a.fn ? -0.6 : 0) + nameBonus(name, a.of) * 0.7;
+
+  // Plain groupings first, all of them; only then groupings of some of the rows.
+  const later: { bar: number; run: () => void }[] = [];
+  const cheapestPlan = () => out.reduce((s, o) => Math.min(s, o.cost), Infinity);
+  for (const js of keySets) {
+    if (Date.now() > deadline) break;
+    const rest = want.columns.map((_, j) => j).filter((j) => !js.includes(j));
+    const choices = js.map((j) => copies[j]);
+    const combos: Feature[][] = [];
+    const mix = (d: number, acc: Feature[]) => (d === choices.length ? void combos.push(acc) : choices[d].forEach((f) => acc.includes(f) || mix(d + 1, [...acc, f])));
+    mix(0, []);
+    for (const keys of combos.slice(0, 9)) {
+      if (Date.now() > deadline) break;
+      const keyCost = keys.reduce((s, f, d) => s + f.cost + nameBonus(want.columns[js[d]], f.column), 0) + 2;
+      if (keyCost > best + 1 || (out.length && keyCost > Math.min(...out.map((o) => o.cost)) + 2)) continue;
+      const wantKey = Array.from({ length: want.rows }, (_, i) => js.map((j) => want.keys[j][i]).join("\u0001"));
+      const digitsOf = (j: number) => Math.min(6, Math.max(0, ...want.values[j].map((v) => /\.(\d+)$/.exec(String(v ?? ""))?.[1].length ?? 0)));
+      const matches = (a: Agg, groups: Map<string, number[]>, j: number): 0 | 1 | 2 => {
+        let exact = true;
+        const D = digitsOf(j);
+        for (let i = 0; i < want.rows; i++) {
+          const rows = groups.get(wantKey[i]);
+          if (!rows) return 0;
+          const v = a.run(rows);
+          const k = want.keys[j][i];
+          if (cellKey(v) === k) continue;
+          if (typeof v === "number" && k.startsWith("#") && roundTo(v, D) === Number(k.slice(1))) exact = false;
+          else return 0;
+        }
+        return exact ? 2 : 1;
+      };
+      const attempt = (where: Atom | undefined) => {
+        const groups = group(keys, where && ((i) => has(where.bits, i)));
+        if (!wantKey.every((k) => groups.has(k))) return false;
+        const direct = new Map<number, Agg[]>();
+        for (const j of rest) direct.set(j, aggs.filter((a) => matches(a, groups, j)).sort((a, b) => aggCost(a, want.columns[j]) - aggCost(b, want.columns[j])).slice(0, 2));
+        const open = rest.filter((j) => !direct.get(j)!.length);
+        if (where && open.length === rest.length && rest.length) return false;
+        // A table with one row per group, holding whatever might explain the report.
+        const order = [...groups.keys()];
+        const names = new Map<string, string>();
+        const local: Feature[] = [];
+        js.forEach((j, d) => local.push(feature(printName(want.columns[j]), order.map((k) => keys[d].values[groups.get(k)![0]]), 1, want.columns[j])));
+        const addAgg = (a: Agg, cost: number) => {
+          if (names.has(a.expr)) return local.find((f) => f.expr === names.get(a.expr))!;
+          const id = `zq${names.size + 1}_`;
+          names.set(a.expr, id);
+          const f = feature(id, order.map((k) => a.run(groups.get(k)!)), cost, id);
+          local.push(f);
+          return f;
+        };
+        for (const j of rest) for (const a of direct.get(j)!) addAgg(a, aggCost(a, want.columns[j]));
+        // "How many of those are high priority": a figure the sentence ties to a value may match a plain count by luck.
+        const spoken = hint.values?.size && rest.length > 1 ? rest.filter((j) => !direct.get(j)!.some((a) => nameBonus(want.columns[j], a.of) < 0 || a.cost < 1.3)) : open;
+        if (spoken.length) {
+          // Totals of only some rows, one column at a time: "paid", "late".
+          const still: number[] = [];
+          for (const j of spoken) {
+            const hits: { agg: Agg; cost: number }[] = [];
+            const asked = norm(want.columns[j]);
+            const D = digitsOf(j);
+            if (Date.now() < deadline && (!where || where.cost < 4))
+              for (const c of allConditions()) {
+                if (c.cost > 5 || hits.length > 12) break;
+                if (where && c.uses === where.uses) continue;
+                const part = new Map([...groups].map(([k, rows]) => [k, rows.filter((i) => has(c.bits, i))]));
+                const literal = norm(/'([^']*)'/.exec(c.expr)?.[1] ?? "");
+                const named = (literal.length > 1 && (literal.includes(asked) || asked.includes(literal)) ? -2 : asked.length > 2 && norm(c.expr).includes(asked.slice(0, 12)) ? -1.5 : 0) + (c.said ? -1 : 0);
+                for (const a of aggs) {
+                  if (a.fn !== "count" && a.fn !== "sum") continue;
+                  if (a.expr.includes("is_empty") || a.cost > 3.2) continue;
+                  if (!matches(a, part, j)) continue;
+                  const body = a.fn === "count" ? "1" : a.expr.slice(4, -1);
+                  hits.push({ agg: { expr: `sum(if(${c.expr}, ${body}, 0))`, fn: "sum", of: a.of, cost: a.cost + c.cost, run: (rows) => a.run(rows.filter((i) => has(c.bits, i))) }, cost: a.cost + c.cost + 0.5 + named });
+                  break;
+                }
+                // The share of a group's rows that meet a condition.
+                for (const of of [100, 1]) {
+                  const rate = (rows: number[]) => (of * rows.filter((i) => has(c.bits, i)).length) / rows.length;
+                  if (!wantKey.every((k, i) => want.keys[j][i] === cellKey(roundTo(rate(groups.get(k)!), D)))) continue;
+                  hits.push({ agg: { expr: `round(mean(if(${c.expr}, ${of}, 0)), ${D})`, fn: "mean", of: "", cost: 3 + c.cost, run: (rows) => roundTo(rate(rows), D) }, cost: 2 + c.cost + named });
+                }
+              }
+            for (const h of hits.sort((x, y) => x.cost - y.cost).slice(0, 4)) addAgg(h.agg, h.cost);
+            const done = hits.length > 0;
+            if (!done && open.includes(j)) still.push(j);
+          }
+          if (still.length) for (const a of aggs.filter((x) => x.cost < 3.2 && x.fn !== "list").slice(0, 40)) addAgg(a, a.cost + 0.4);
+        }
+        // Groups left out of the report may depend on a count or a total.
+        if (order.length > want.rows) for (const a of aggs.filter((x) => x.cost < 2.4 && x.fn !== "list" && x.fn !== "first" && x.fn !== "last").slice(0, 16)) addAgg(a, a.cost + 0.5);
+        const forced = new Map(js.map((j, d) => [j, local[d]]));
+        const plans = explainRows(want, [...local, ...derived(local.slice(0, js.length), 20).filter((f) => f.cost < 2.4)], order.length, { hint, forced, grouped: true, keep: 14, deadline, quick, filterFeatures: local });
+        for (const p of plans) {
+          const cost = keyCost + p.cost + (where?.cost ?? 0);
+          out.push({
+            cost,
+            anyOrder: !!p.anyOrder,
+            steps: (format) => groupSteps(p, view, want, format, js, keys, names, where?.expr),
+          });
+        }
+        return plans.length > 0;
+      };
+      const plainFit = attempt(undefined);
+      // "Only closed tickets count" can leave every figure as it was, yet matter next month.
+      if (plainFit && rest.length)
+        for (const c of allConditions().filter((x) => x.said || /is_empty\(/.test(x.expr)).slice(0, 14)) {
+          if (Date.now() > deadline) break;
+          const g = group(keys, (i) => has(c.bits, i));
+          if (wantKey.every((k) => g.has(k)) && rest.every((j) => aggs.some((a) => matches(a, g, j)))) attempt(c);
+        }
+      const bar = keyCost + rest.length * 3 + 2;
+      if (!rest.length || (plainFit && cheapestPlan() < bar)) continue;
+      later.push({ bar, run: () => {
+      const list = allConditions();
+      let hits = 0;
+      const probe = rest.find((j) => want.keys[j].some((k) => k.startsWith("#"))) ?? rest[0];
+      const probes = aggs.filter((a) => a.cost < 4);
+      const good = (bits: Uint32Array) => {
+        const g = group(keys, (i) => has(bits, i));
+        return wantKey.every((k) => g.has(k)) && probes.some((a) => matches(a, g, probe));
+      };
+      for (const c of list) {
+        if (Date.now() > deadline || hits >= 5) break;
+        if (good(c.bits) && attempt(c)) hits++;
+      }
+      if (!hits && n <= 400) {
+        const few = list.filter((c) => c.cost < 4.6).slice(0, 70);
+        outer: for (let a = 0; a < few.length; a++)
+          for (let b = a + 1; b < few.length; b++) {
+            if (Date.now() > deadline || hits >= 3) break outer;
+            if (few[a].uses === few[b].uses && /[!=]= /.test(few[a].expr + few[b].expr)) continue;
+            const bits = few[a].bits.map((x, i) => x & few[b].bits[i]);
+            if (good(bits) && attempt({ expr: `${few[a].expr} and ${few[b].expr}`, bits, cost: few[a].cost + few[b].cost + 0.8, uses: few[a].uses })) hits++;
+          }
+      }
+      } });
+    }
+  }
+  for (const l of later) if (cheapestPlan() >= l.bar && Date.now() < deadline) l.run();
+  return out.sort((a, b) => a.cost - b.cost).slice(0, 30);
+}
+const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+
+function groupSteps(p: RowPlan, view: View, want: Report, format: Format, js: number[], keys: Feature[], names: Map<string, string>, where?: string): Step[] {
+  const steps: Step[] = [];
+  const put = (s: Step) => steps.push(steps.length === 0 && !view.steps.length && view.from ? ({ ...s, from: view.from } as Step) : s);
+  if (where) put({ op: "filter", where });
+  const keyNames = js.map((j) => want.columns[j]);
+  const columns = new Set(view.table.columns);
+  const text = [p.where, ...(p.sort ?? []), ...p.columns.map((c) => c.expr)].join(" ");
+  const used = [...names].filter(([, id]) => text.includes(id));
+  // A key such as "month" read from "date" gets its own column first.
+  const derive: Record<string, string> = {};
+  const by = keys.map((f, d) => {
+    if (f.expr === printName(keyNames[d])) return keyNames[d];
+    const clash = columns.has(keyNames[d]);
+    const name = clash ? `new ${keyNames[d]}` : keyNames[d];
+    derive[name] = f.expr;
+    return name;
+  });
+  if (Object.keys(derive).length) put({ op: "derive", set: derive });
+  // Aggregates that are report columns take their names straight away.
+  const label = new Map<string, string>();
+  const taken = new Set(by);
+  p.columns.forEach((c) => {
+    const hit = used.find(([, id]) => c.expr === id);
+    if (hit && !label.has(hit[1]) && !taken.has(c.name)) {
+      label.set(hit[1], c.name);
+      taken.add(c.name);
+    }
+  });
+  for (const [expr, id] of used)
+    if (!label.has(id)) {
+      const base = expr.replace(/num\(([^()]*)\)/g, "$1").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 30) || "value";
+      let name = base;
+      for (let k = 2; taken.has(name) || want.columns.includes(name); k++) name = `${base}_${k}`;
+      label.set(id, name);
+      taken.add(name);
+    }
+  const say = (e: string) => e.replace(/\bzq\d+_(?![A-Za-z0-9])/g, (id) => printName(label.get(id) ?? id));
+  const set = Object.fromEntries(used.map(([expr, id]) => [label.get(id)!, expr]));
+  put(used.length ? { op: "summarize", by, set } : { op: "summarize", by, set: { rows: "count()" } });
+  const back = Object.fromEntries(by.map((b, d) => [b, keyNames[d]]).filter(([a, b]) => a !== b));
+  if (Object.keys(back).length) put({ op: "rename", map: back });
+  if (p.where) put({ op: "filter", where: say(p.where) });
+  const q: RowPlan = { ...p, sort: p.sort?.map(say), columns: p.columns.map((c) => ({ ...c, expr: say(c.expr) })) };
+  return [...steps, ...finish(q, want, format, new Set([...keyNames, ...Object.keys(set)]))];
+}

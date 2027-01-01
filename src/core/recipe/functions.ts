@@ -71,6 +71,8 @@ const finite = (n: number) => {
   return n;
 };
 
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 export function roundTo(x: number, digits: number): number {
   if (!Number.isInteger(digits) || digits < -6 || digits > 10)
     throw new ValueError("round() takes between -6 and 10 digits");
@@ -356,6 +358,22 @@ export const SCALARS: Record<string, ScalarFn> = {
       return n === null ? null : roundTo(n, d === undefined ? 0 : (num(d) ?? 0));
     },
   },
+  fixed: {
+    kind: "scalar",
+    min: 2,
+    max: 3,
+    type: "text",
+    english: ([a, d, t]) => `${a} written with ${d} decimal places${t ? " and commas between thousands" : ""}`,
+    run: ([v, d, t]) => {
+      const n = num(v);
+      if (n === null) return null;
+      const places = num(d) ?? 0;
+      if (!Number.isInteger(places) || places < 0 || places > 10) throw new ValueError("decimal places must be a whole number from 0 to 10");
+      const [whole, rest] = roundTo(n, places).toFixed(places).split(".");
+      const shown = txt(t ?? null) ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, txt(t)!) : whole;
+      return rest === undefined ? shown : `${shown}.${rest}`;
+    },
+  },
   floor: num1((a) => `${a} rounded down`, Math.floor),
   ceil: num1((a) => `${a} rounded up`, Math.ceil),
   abs: num1((a) => `the absolute value of ${a}`, Math.abs),
@@ -390,6 +408,22 @@ export const SCALARS: Record<string, ScalarFn> = {
   month: dayFn("number", (a) => `the month of ${a}`, (d) => part(d, 1)),
   day: dayFn("number", (a) => `the day of the month of ${a}`, (d) => part(d, 2)),
   month_key: dayFn("text", (a) => `the year and month of ${a}`, (d) => dayText(d).slice(0, 7)),
+  format_date: {
+    kind: "scalar",
+    min: 2,
+    max: 2,
+    type: "text",
+    english: ([a, p]) => `${a} written as ${p}`,
+    run: ([v, p], ctx) => {
+      const d = dayOf(v, ctx);
+      if (d === null) return null;
+      const [y, m, n] = [part(d, 0), part(d, 1), part(d, 2)];
+      const week = WEEKDAYS[((d % 7) + 7) % 7];
+      const two = (x: number) => String(x).padStart(2, "0");
+      const parts: Record<string, string> = { YYYY: String(y), YY: two(y % 100), MMMM: MONTH_NAMES[m - 1], MMM: MONTH_NAMES[m - 1].slice(0, 3), MM: two(m), M: String(m), DD: two(n), D: String(n), dddd: week, ddd: week.slice(0, 3) };
+      return (txt(p) ?? "").replace(/YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd/g, (k) => parts[k]);
+    },
+  },
   weekday: dayFn("text", (a) => `the weekday of ${a}`, (d) => WEEKDAYS[((d % 7) + 7) % 7]),
   is_weekend: dayFn("bool", (a) => `${a} falls on a weekend`, isWeekend),
   week_start: dayFn("text", (a) => `the Monday of the week of ${a}`, (d) => dayText(weekStart(d))),

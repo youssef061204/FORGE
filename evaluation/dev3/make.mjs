@@ -11,6 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { api, calendar, cell, chat, mail, notify } from "../test3/lib.mjs";
 
 const VARIATIONS = 44;
@@ -133,6 +134,8 @@ const F = {
 
 const names = Object.keys(F);
 const tasks = [];
+/** The right answer for any rows, by task: lets a test answer FORGE's questions the way a person would. */
+export const truths = new Map();
 names.forEach((family, fi) => {
   let made = 0;
   for (let v = 0; made < VARIATIONS && v < VARIATIONS * 30; v++) {
@@ -156,12 +159,15 @@ names.forEach((family, fi) => {
     const { x, ...given } = real;
     const { x: _x, ...later } = probe;
     void _x;
+    truths.set(`${family}-${String(made).padStart(2, "0")}`, (rows, now) => f.answer({ ...x, rows }, now));
     tasks.push({ id: `${family}-${String(made).padStart(2, "0")}`, family, category: real.connectors.length ? "service" : "file", phrasing: `p${v % f.say.length}`, request: typeof say === "function" ? say(x) : say, installed: [], ticks: [], repeatEvent: false, ...given, expect: { route: "SYNTHESIZE", ...given.expect, ...(f.schedule ? { schedule: true } : {}) }, probe: later });
     made++;
   }
   if (made < VARIATIONS) throw new Error(`${family}: only ${made} usable variations`);
 });
-const text = tasks.map((t) => JSON.stringify(t)).join("\n") + "\n";
-writeFileSync(new URL("./tasks.jsonl", import.meta.url), text);
-writeFileSync(new URL("./manifest.json", import.meta.url), JSON.stringify({ tasks: tasks.length, families: names.length, variations: VARIATIONS, sha256: createHash("sha256").update(text).digest("hex"), purpose: "development of the candidate selector; never a published benchmark" }, null, 2) + "\n");
-console.log(`${tasks.length} tasks in ${names.length} families`);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const text = tasks.map((t) => JSON.stringify(t)).join("\n") + "\n";
+  writeFileSync(new URL("./tasks.jsonl", import.meta.url), text);
+  writeFileSync(new URL("./manifest.json", import.meta.url), JSON.stringify({ tasks: tasks.length, families: names.length, variations: VARIATIONS, sha256: createHash("sha256").update(text).digest("hex"), purpose: "development of the candidate selector; never a published benchmark" }, null, 2) + "\n");
+  console.log(`${tasks.length} tasks in ${names.length} families`);
+}

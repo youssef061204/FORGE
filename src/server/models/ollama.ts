@@ -51,6 +51,7 @@ export function chooseModel(models: OllamaModel[], requested?: string): string |
 export class OllamaTransport implements ModelTransport {
   readonly provenance = "live" as const;
   readonly id: string;
+  private thinks?: Promise<boolean>;
   constructor(
     readonly base: string,
     readonly model: string,
@@ -60,8 +61,16 @@ export class OllamaTransport implements ModelTransport {
     this.id = `ollama:${model}`;
   }
 
+  /** Models that think first must be told not to, or the grammar cuts their thoughts short. */
+  private canThink(): Promise<boolean> {
+    return (this.thinks ??= egressFetch(new URL("/api/show", this.base), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: this.model }) })
+      .then(async (r) => r.ok && !!((await r.json()) as { capabilities?: string[] }).capabilities?.includes("thinking"))
+      .catch(() => false));
+  }
+
   async generate(request: GenerateRequest): Promise<GenerateResult> {
     const started = Date.now();
+    const quiet = (await this.canThink()) ? { think: false } : {};
     let response: Response;
     try {
       response = await egressFetch(new URL("/api/chat", this.base), {
@@ -71,6 +80,7 @@ export class OllamaTransport implements ModelTransport {
         body: JSON.stringify({
           model: this.model,
           stream: true,
+          ...quiet,
           keep_alive: "30m",
           format: request.schema ?? "json",
           messages: [

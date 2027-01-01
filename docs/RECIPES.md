@@ -111,8 +111,8 @@ null; anything else is an error, never a silent zero.
 `num text bool` · `lower upper trim title len` · `contains icontains starts_with
 ends_with` · `replace(s, a, b)` `regex_replace(s, re, b)` · `left right slice
 split split_part join concat` · `coalesce if is_null is_empty is_number` ·
-`round(x, digits) floor ceil abs sqrt least greatest` · `date year month day
-month_key weekday days_between add_days today` · `matches(s, re) extract(s, re,
+`round(x, digits) fixed(x, places[, ',']) floor ceil abs sqrt least greatest` · `date year month day
+month_key format_date(d, 'DD/MM/YYYY') weekday days_between add_days today` · `matches(s, re) extract(s, re,
 group)`
 
 Common spellings are accepted as aliases (`lowercase`, `substr`, `iif`,

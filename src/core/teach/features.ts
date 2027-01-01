@@ -1,0 +1,268 @@
+/**
+ * What the search for a rule can look at: every column of a table, plus simple
+ * readings of it (the month of a date, the part before a comma). Each feature
+ * keeps the expression that FORGE's own language would use for it.
+ */
+import { SCALARS } from "../recipe/functions";
+import { dayText, toDay, toNumber, toText } from "../recipe/values";
+import { printName, quoteText } from "../recipe/expr";
+import { isRecord, type Json, type Table } from "../table";
+
+export type Feature = {
+  expr: string;
+  /** The column this is read from, when it's the column itself. */
+  column?: string;
+  values: Json[];
+  /** Comparable form of each value: numbers by size, text by its characters. */
+  keys: string[];
+  cost: number;
+  /** Number per row, when every filled cell is a number. */
+  /** already a yes/no question, such as "in this month" */
+  test?: boolean;
+  nums?: (number | null)[];
+  days?: (number | null)[];
+};
+
+/** Two cells are the same when they read the same to a person: 9.50 and 9.5, or " Ana" and "Ana". */
+export function cellKey(v: Json | undefined): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "number") return "#" + numKey(v);
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (typeof v === "object") return JSON.stringify(v);
+  const t = v.trim();
+  if (!t) return "";
+  const c = t.charCodeAt(0);
+  // Most text starts with a letter; skip the number parser for it.
+  if ((c >= 48 && c <= 57) || c === 45 || c === 43 || c === 46 || c === 36 || c > 127) {
+    if (/^0\d/.test(t)) return t;
+    const n = safeNumber(t);
+    if (n !== null) return "#" + numKey(n);
+  }
+  // Stray spaces count: a tidy report came from a rule that tidied.
+  return v;
+}
+const numKey = (n: number) => String(Number(n.toPrecision(12)) || 0);
+
+const read = new Map<string, number | null>();
+export function safeNumber(v: Json): number | null {
+  if (typeof v !== "string") return parsed(v);
+  const known = read.get(v);
+  if (known !== undefined) return known;
+  if (read.size > 50000) read.clear();
+  // Dates and words are turned away here: throwing an error for each one is slow.
+  const n = /^\d{4}-\d\d|^\s*[A-Za-z]{2}/.test(v) ? null : parsed(v);
+  read.set(v, n);
+  return n;
+}
+function parsed(v: Json): number | null {
+  try {
+    return toNumber(v);
+  } catch {
+    return null;
+  }
+}
+const filled = (v: Json) => v !== null && v !== "" && !(typeof v === "string" && !v.trim());
+
+export function numbersOf(values: Json[]): (number | null)[] | undefined {
+  let some = false;
+  const out: (number | null)[] = new Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (!filled(v)) {
+      out[i] = null;
+      continue;
+    }
+    if (typeof v !== "number" && typeof v !== "string") return undefined;
+    if (typeof v === "string" && /^0\d/.test(v.trim())) return undefined; // 00123 is a code, not a number
+    const n = safeNumber(v);
+    if (n === null) return undefined;
+    out[i] = n;
+    some = true;
+  }
+  return some ? out : undefined;
+}
+
+const DATE = /^(?:\d{4}-\d{2}-\d{2}(?:$|[T ]\d{2}:\d{2})|\d{1,2}\/\d{1,2}\/\d{4}$)/;
+export function daysOf(values: Json[]): (number | null)[] | undefined {
+  let some = false;
+  const out: (number | null)[] = new Array(values.length);
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (!filled(v)) {
+      out[i] = null;
+      continue;
+    }
+    if (typeof v !== "string" || !DATE.test(v.trim())) return undefined;
+    try {
+      out[i] = toDay(v.trim().slice(0, 10).trim());
+    } catch {
+      return undefined;
+    }
+    some = true;
+  }
+  return some ? out : undefined;
+}
+
+export function feature(expr: string, values: Json[], cost: number, column?: string): Feature {
+  return { expr, values, keys: values.map(cellKey), cost, column, nums: numbersOf(values), days: daysOf(values) };
+}
+
+const WEEKDAYS = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"];
+export const cellOf = (row: Record<string, Json>, column: string): Json => {
+  if (Object.hasOwn(row, column)) return row[column];
+  if (!column.includes(".")) return null;
+  let v: Json = row;
+  for (const part of column.split(".")) v = isRecord(v) && Object.hasOwn(v, part) ? v[part] : null;
+  return v;
+};
+
+/** Columns, and fields inside JSON objects, that hold one value per row. */
+export function columnFeatures(table: Table): Feature[] {
+  const out: Feature[] = [];
+  const add = (name: string, expr: string, depth: number) => {
+    const values = table.rows.map((r) => cellOf(r, name));
+    const first = values.find((v) => v !== null);
+    if (isRecord(first)) {
+      if (depth < 3) for (const k of new Set(values.flatMap((v) => (isRecord(v) ? Object.keys(v) : [])))) add(`${name}.${k}`, `${expr}.${/^[A-Za-z_]\w*$/.test(k) ? k : printName(k)}`, depth + 1);
+      return;
+    }
+    if (Array.isArray(first)) {
+      out.push(feature(`len(${expr})`, values.map((v) => (Array.isArray(v) ? v.length : null)), 2));
+      if (first.every((x) => typeof x !== "object")) out.push(feature(`join(${expr}, ', ')`, values.map((v) => (Array.isArray(v) ? v.map((x) => toText(x) ?? "").join(", ") : "")), 2));
+      return;
+    }
+    out.push(feature(expr, values, 1, name));
+  };
+  for (const c of table.columns) add(c, printName(c), 0);
+  return out;
+}
+
+const DELIMITERS = [" ", ",", ", ", ";", "|", "-", "_", "/", ":", ": ", "=", "@", ".", " - ", "\t"];
+
+/** Readings of a column that reports often use. */
+export function derived(base: Feature[], limit = 400): Feature[] {
+  const out: Feature[] = [];
+  const push = (expr: string, values: Json[], cost: number) => {
+    if (out.length < limit) out.push(feature(expr, values, cost));
+  };
+  for (const f of base) {
+    if (!f.column) continue;
+    const e = f.expr;
+    if (f.days) {
+      const d = f.days;
+      const map = (g: (x: number) => Json) => d.map((x) => (x === null ? null : g(x)));
+      push(`month_key(${e})`, map((x) => dayText(x).slice(0, 7)), 2);
+      push(`year(${e})`, map((x) => Number(dayText(x).slice(0, 4))), 2);
+      push(`month(${e})`, map((x) => Number(dayText(x).slice(5, 7))), 2.2);
+      push(`day(${e})`, map((x) => Number(dayText(x).slice(8, 10))), 2.5);
+      push(`weekday(${e})`, map((x) => WEEKDAYS[((x % 7) + 7) % 7]), 2);
+      push(`is_weekend(${e})`, map((x) => ((x + 4) % 7 + 7) % 7 % 6 === 0), 2.6);
+      push(`week_start(${e})`, map((x) => dayText(x - ((((x + 3) % 7) + 7) % 7))), 2.2);
+      if (f.values.some((v) => typeof v === "string" && v.trim().length > 10)) {
+        push(`date(${e})`, map((x) => dayText(x)), 1.5);
+        push(`hour(${e})`, f.values.map((v) => (typeof v === "string" && v.length >= 13 ? Number(v.slice(11, 13)) : null)), 2.2);
+        push(`time_of_day(${e})`, f.values.map((v) => (typeof v === "string" && v.length >= 16 ? v.slice(11, 16) : null)), 2.5);
+      }
+      continue;
+    }
+    if (f.nums) continue;
+    const text = f.values.map((v) => (v === null ? null : typeof v === "string" ? v : toText(v)));
+    if (!text.some((t) => t)) continue;
+    const map = (g: (s: string) => Json) => text.map((t) => (t === null ? null : g(t)));
+    const differs = (vs: Json[]) => vs.some((v, i) => v !== text[i]);
+    for (const [name, g] of [
+      ["lower", (s: string) => s.toLowerCase()],
+      ["upper", (s: string) => s.toUpperCase()],
+      ["trim", (s: string) => s.trim()],
+      ["title", (s: string) => s.toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, (_, p: string, c: string) => p + c.toUpperCase())],
+    ] as const) {
+      const v = map(g);
+      if (differs(v)) push(`${name}(${e})`, v, 2);
+    }
+    if (text.some((t) => t !== null && t !== t.trim()))
+      for (const [name, g] of [["lower", (s: string) => s.toLowerCase()], ["upper", (s: string) => s.toUpperCase()], ["title", (s: string) => s.toLowerCase().replace(/(^|[\s\-'])(\p{L})/gu, (_, p: string, c: string) => p + c.toUpperCase())]] as const) push(`${name}(trim(${e}))`, map((s) => g(s.trim())), 2.6);
+    push(`len(${e})`, map((s) => [...s].length), 3.5);
+    for (const d of DELIMITERS) {
+      const parts = text.map((t) => (t === null ? null : t.split(d)));
+      const most = Math.max(...parts.map((p) => p?.length ?? 0));
+      if (most < 2 || parts.filter((p) => p && p.length > 1).length < text.length * 0.5) continue;
+      for (let k = 1; k <= Math.min(most, 10); k++) push(`split_part(${e}, ${quoteText(d)}, ${k})`, parts.map((p) => p?.[k - 1] ?? null), 2.5 + k * 0.1);
+      push(`split_part(${e}, ${quoteText(d)}, -1)`, parts.map((p) => p?.at(-1) ?? null), 2.8);
+    }
+    for (const k of [1, 2, 3, 4]) {
+      push(`left(${e}, ${k})`, map((s) => [...s].slice(0, k).join("")), 3 + k * 0.1);
+      push(`right(${e}, ${k})`, map((s) => [...s].slice(-k).join("")), 3.2 + k * 0.1);
+    }
+    for (const [pattern, cost] of [["\\d+(?:\\.\\d+)?", 3.2], ["[A-Za-z]+", 3.6], ["[\\w.+-]+@[\\w.-]+", 3], ["\\d{4}-\\d{2}-\\d{2}", 3], ["\\d{1,2}:\\d{2}(?::\\d{2})?", 3], ["#(\\w+)", 3.2], ["\\(([^)]*)\\)", 3.2], ['"([^"]*)"', 3.2], ["\\[([^\\]]*)\\]", 3.2]] as const) {
+      const re = new RegExp(pattern);
+      const v = map((s) => {
+        const m = re.exec(s);
+        return m ? (m[1] ?? m[0]) : null;
+      });
+      if (v.filter((x) => x !== null).length >= text.length * 0.5 && differs(v)) push(`extract(${e}, ${quoteText(pattern)})`, v, cost);
+    }
+    // key=value and key: value pairs inside a line
+    const names = new Map<string, number>();
+    for (const t of text) for (const m of new Set([...(t ?? "").matchAll(/\b([A-Za-z_]\w*)(=|: )/g)].map((x) => x[1] + x[2]))) names.set(m, (names.get(m) ?? 0) + 1);
+    for (const [k, n] of names) {
+      if (n < text.length * 0.5) continue;
+      for (const tail of ['"([^"]*)"', "([^\\s,;]+)"]) {
+        const pattern = `\\b${k}${tail}`;
+        const re = new RegExp(pattern);
+        const v = map((s) => re.exec(s)?.[1] ?? null);
+        if (v.some((x) => x !== null)) push(`extract(${e}, ${quoteText(pattern)})`, v, 3);
+      }
+    }
+  }
+  return out;
+}
+
+/** Days from the day the report was made, for "overdue" and "next week". */
+const PATTERNS = ["DD/MM/YYYY", "MM/DD/YYYY", "D/M/YYYY", "M/D/YYYY", "DD.MM.YYYY", "D.M.YYYY", "DD-MM-YYYY", "DD/MM/YY", "MM/DD/YY", "D MMM YYYY", "DD MMM YYYY", "D MMMM YYYY", "MMM D, YYYY", "MMMM D, YYYY", "MMM YYYY", "MMMM YYYY", "MMMM", "MMM", "MM/YYYY", "D MMM", "MMM D", "D MMMM", "MMMM D", "dddd D MMMM", "ddd D MMM", "ddd", "YYYY/MM/DD", "YYYYMMDD"];
+/** Dates written the way this report writes them. */
+export function spelledDates(base: Feature[], wanted: Set<string>): Feature[] {
+  const out: Feature[] = [];
+  for (const f of base) {
+    if (!f.column || !f.days) continue;
+    for (const p of PATTERNS) {
+      const vs = f.values.map((v) => (v === null || v === "" ? null : (SCALARS.format_date.run!([v, p], { now: "1970-01-01T00:00:00Z" }) as string)));
+      if (vs.some((v) => v !== null && wanted.has(v))) out.push(feature(`format_date(${f.expr}, '${p}')`, vs, 2.2));
+    }
+  }
+  return out;
+}
+
+export function clockFeatures(base: Feature[], now: string | undefined): Feature[] {
+  if (!now) return [];
+  const today = toDay(now.slice(0, 10))!;
+  const dates = base.filter((f) => f.days && f.column);
+  const key = { month_key: (d: number) => dayText(d).slice(0, 7), year: (d: number) => dayText(d).slice(0, 4), week_start: (d: number) => String(Math.floor((d + 3) / 7)) };
+  const same = dates.slice(0, 4).flatMap((f) =>
+    (Object.keys(key) as (keyof typeof key)[]).map((k) => ({ ...feature(`${k}(${f.expr}) == ${k}(today())`, f.days!.map((d) => d !== null && key[k](d) === key[k](today)), 2.6), test: true })),
+  );
+  const before = dates.slice(0, 4).map((f) => ({ ...feature(`month_key(${f.expr}) == month_key(add_days(today(), -day(today())))`, f.days!.map((d) => d !== null && key.month_key(d) === key.month_key(today - Number(now.slice(8, 10)))), 3), test: true }));
+  return [...dates.map((f) => feature(`days_until(${f.expr})`, f.days!.map((d) => (d === null ? null : d - today)), 2.3)), ...same, ...before];
+}
+
+/** Values worked out from two columns, which a condition may depend on: how late, how much in all. */
+export function pairFeatures(base: Feature[]): Feature[] {
+  const out: Feature[] = [];
+  const nums = base.filter((f) => f.nums && f.column).slice(0, 7);
+  const days = base.filter((f) => f.days && f.column).slice(0, 5);
+  const zip = (a: (number | null)[], b: (number | null)[], g: (x: number, y: number) => number) => a.map((x, i) => (x === null || b[i] === null ? null : g(x, b[i]!)));
+  const stamp = (f: Feature) => f.values.map((v) => (typeof v === "string" && v.trim().length > 10 ? Date.parse(v.trim().replace(" ", "T").replace(/(:\d{2}(?:\.\d+)?)$/, "$1Z")) / 60000 : null));
+  for (const a of days)
+    for (const b of days) {
+      if (a === b) continue;
+      const [x, y] = [stamp(a), stamp(b)];
+      if (x.every((v) => v !== null && !Number.isNaN(v)) && y.every((v) => v !== null && !Number.isNaN(v))) out.push(feature(`minutes_between(${a.expr}, ${b.expr})`, zip(x, y, (p, q) => q - p), 2.4));
+      else out.push(feature(`days_between(${a.expr}, ${b.expr})`, zip(a.days!, b.days!, (p, q) => q - p), 2.4));
+    }
+  for (let a = 0; a < nums.length; a++)
+    for (let b = 0; b < nums.length; b++) {
+      if (a === b) continue;
+      if (a < b) out.push(feature(`${nums[a].expr} * ${nums[b].expr}`, zip(nums[a].nums!, nums[b].nums!, (p, q) => p * q), 3));
+      out.push(feature(`${nums[a].expr} - ${nums[b].expr}`, zip(nums[a].nums!, nums[b].nums!, (p, q) => p - q), 3));
+    }
+  return out;
+}
