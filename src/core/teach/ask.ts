@@ -4,6 +4,7 @@
  * by looking at a concrete line instead of reading rules.
  */
 import { compileRecipe, runPlan, type InputSchemas } from "../recipe/engine";
+import { printName } from "../recipe/expr";
 import { dayText, toDay } from "../recipe/values";
 import type { Json, Row, Table } from "../table";
 import { cellKey } from "./features";
@@ -12,7 +13,7 @@ import type { Lesson, TeachInput } from "./learn";
 
 /** What the report would show for the file with one more row. */
 export type Option = { rows: Row[]; columns: string[]; key: string; weight: number };
-export type Question = { slot: string; row: Row; /** how many rows like this one, when one alone would settle nothing */ times?: number; /** the row this one stands in for; otherwise it is an extra row */ replaces?: number; /** asked about a file of just these few rows, because the real one is too long to check by eye */ small?: true; /** how evenly the rules are split, in bits */ score?: number; tables: Record<string, Table>; options: Option[] };
+export type Question = { /** only about how figures are written: 12.50 or 12.5 */ style?: string[]; slot: string; row: Row; /** how many rows like this one, when one alone would settle nothing */ times?: number; /** the row this one stands in for; otherwise it is an extra row */ replaces?: number; /** asked about a file of just these few rows, because the real one is too long to check by eye */ small?: true; /** how evenly the rules are split, in bits */ score?: number; tables: Record<string, Table>; options: Option[] };
 /** A settled question: these files must give this report. */
 export type Settled = { tables: Record<string, Table>; key?: string; not?: string[] };
 
@@ -59,17 +60,33 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
   // A code that is looked up in another file keeps to codes that exist.
   const looked = new Set(lessons.flatMap((l) => l.recipe.steps.flatMap((s) => (s.op === "join" ? (Array.isArray(s.on) ? s.on : Object.entries(s.on).flat()) : []))));
   const fresher = new Set<string>();
+  // A new name among the groups shows whether they are listed from A to Z or as they come.
+  const grouping = new Set(lessons.flatMap((l) => l.recipe.steps.flatMap((s) => (s.op === "summarize" ? (s.by ?? []) : []))).map((c) => c.replace(/`/g, "")));
   // A price list has one line per product: a second line for the same one isn't a fair question, a changed line is.
   const only = columns.filter((c) => looked.has(c) && rows.length > 1 && rows.every((r) => r[c] !== null && r[c] !== "") && new Set(rows.map((r) => cellKey(r[c]))).size === rows.length);
   const repeats = /"dedupe"|count_distinct|group_rows|unseen/.test(text);
   const marked = new Set(columns.filter((c) => /status|state|type|kind|flag/i.test(c)));
   const pools = new Map<string, Json[]>();
+  // "Within 15 minutes": two times exactly that far apart.
+  const gaps = [...text.matchAll(/(minutes|hours|days)_between\((\w+|`[^`]+`), (\w+|`[^`]+`)\)/g)].map((m) => ({ unit: m[1] === "minutes" ? 1 : m[1] === "hours" ? 60 : 1440, a: m[2].replace(/`/g, ""), b: m[3].replace(/`/g, "") })).filter((g) => columns.includes(g.a) && columns.includes(g.b));
+  const later = (v: Json, minutes: number): Json => {
+    const t = String(v ?? "");
+    if (/^\d{1,2}:\d{2}$/.test(t)) {
+      const at = Number(t.split(":")[0]) * 60 + Number(t.split(":")[1]) + minutes;
+      return at < 0 || at >= 1440 ? null : `${String(Math.floor(at / 60)).padStart(t.indexOf(":"), "0")}:${String(at % 60).padStart(2, "0")}`;
+    }
+    if (!DATE.test(t)) return null;
+    if (t.length === 10) return minutes % 1440 ? null : shiftLike(t, toDay(t)! + minutes / 1440);
+    const ms = Date.parse(t.replace(" ", "T").replace(/(:\d{2}(?:\.\d+)?)$/, "$1Z"));
+    return Number.isNaN(ms) ? null : new Date(ms + minutes * 60000).toISOString().slice(0, 19).replace("T", t[10]).slice(0, Math.min(t.length, 19)) + t.slice(19);
+  };
   for (const c of columns) {
     const vs = rows.map((r) => r[c]).filter((v) => v !== null && v !== "" && v !== undefined);
     const different = [...new Set(vs.map(cellKey))];
     const numeric = vs.length > 0 && vs.every((v) => cellKey(v).startsWith("#"));
     const like = (x: number) => (typeof vs[0] === "number" ? x : String(x));
     if (!vs.length) pools.set(c, []);
+    else if (vs.every((v) => /^\d{1,2}:\d{2}$/.test(String(v)))) pools.set(c, [...new Set(vs)]);
     else if (looked.has(c) && different.length < rows.length) pools.set(c, [...new Map(vs.map((v) => [cellKey(v), v])).values()]);
     else if (numeric) {
       const xs = vs.map((v) => Number(cellKey(v).slice(1)));
@@ -94,7 +111,7 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
       fresher.add(c);
       // Names and codes: one that isn't in the file yet, or a repeat.
       pools.set(c, [typeof vs[0] === "string" && /^[A-Za-z]{1,3}-?\d+$/.test(vs[0]) ? vs[0].replace(/\d+/, String(90 + (rows.length % 10)).padEnd(/\d+/.exec(vs[0])![0].length, "0")) : `Example ${rows.length}`, ...(repeats ? [pick(vs)] : [])]);
-    } else pools.set(c, [...new Map(vs.map((v) => [cellKey(v), v])).values(), ...(typeof vs[0] === "string" && different.length > 3 && !marked.has(c) ? ["Example"] : []), ...(rows.some((r) => r[c] === "" || r[c] === null) ? [""] : [])]);
+    } else pools.set(c, [...new Map(vs.map((v) => [cellKey(v), v])).values(), ...(typeof vs[0] === "string" && !marked.has(c) && (different.length > 3 || grouping.has(c)) ? ["Example"] : []), ...(typeof vs[0] === "string" && grouping.has(c) && !marked.has(c) ? ["Another"] : []), ...(rows.some((r) => r[c] === "" || r[c] === null) ? [""] : [])]);
   }
   const fresh = (r: Row): Row => {
     const row = { ...r };
@@ -126,6 +143,11 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
     for (let i = 0; i < n; i++) {
       const c = pick(open);
       row[c] = pick(pools.get(c)!);
+    }
+    if (gaps.length && k % 3 === 0) {
+      const g = pick(gaps);
+      const v = later(row[g.a], (pick([...marks].filter((m) => m >= 0 && m < 1000)) + pick([0, 0, 0, 1, -1])) * g.unit);
+      if (v !== null) row[g.b] = v;
     }
     out.push({ row, changes: n });
   }
@@ -179,6 +201,45 @@ export function nextQuestion(lessons: Lesson[], inputs: TeachInput[], schemas: I
   }
   if (!pickOf || pickOf.q.options[0].weight > (o.sure ?? 0.97)) return undefined;
   return pickOf.q;
+}
+
+/** "12.50 or 12.5?": every figure shown so far has the same places, so the report alone can't say. */
+export function styleQuestion(lesson: Lesson, doubt: { column: string; places: number }[], inputs: TeachInput[], schemas: InputSchemas, o: { now?: string; seed?: number } = {}): Question | undefined {
+  const tables = Object.fromEntries(inputs.map((i) => [i.slot, i.table]));
+  const end = Date.now() + 1500;
+  let best: { q: Question; score: number } | undefined;
+  for (const input of inputs) {
+    if (!lesson.recipe.inputs.some((i) => i.slot === input.slot) || input.format === "text") continue;
+    const plain = input.table.columns.filter((c) => input.table.rows.some((r) => r[c] !== null && r[c] !== "") && input.table.rows.every((r) => r[c] === null || r[c] === "" || cellKey(r[c]).startsWith("#")));
+    const from: { row: Row; changes: number; replaces?: number }[] = candidates(input, [lesson], NO_HINT, o.now, (o.seed ?? 1) * 7919).filter((c) => c.changes < 3);
+    // A real line with one figure nudged until the result comes out even.
+    input.table.rows.slice(0, 20).forEach((r, at) => {
+      for (const c of plain)
+        for (const by of [0.1, 0.2, 0.3, 0.4, 0.5, 0.05, 0.01, 0.02, 0.03, 0.04, 0.06, 0.07, 0.08, 0.09, 1, 2, 3, 5]) {
+          const x = Number(cellKey(r[c]).slice(1));
+          if (Number.isInteger(x) !== Number.isInteger(by) || r[c] === null || r[c] === "") continue;
+          const v = Number((x + by).toFixed(2));
+          from.push({ row: { ...r, [c]: typeof r[c] === "number" ? v : String(v) }, changes: 0, replaces: at });
+        }
+    });
+    for (const c of from) {
+      if (Date.now() > end || (best && best.score >= 0)) break;
+      const changed = { ...tables, [input.slot]: { columns: input.table.columns, rows: c.replaces === undefined ? [...input.table.rows, c.row] : input.table.rows.map((r, i) => (i === c.replaces ? c.row : r)) } };
+      const bare = outcome(lesson, schemas, changed, o.now);
+      if (!bare || bare.key === "error") continue;
+      const even = bare.table.rows.reduce((n, r) => n + doubt.filter((d) => r[d.column] !== null && r[d.column] !== "" && r[d.column] !== undefined && (String(r[d.column]).split(".")[1] ?? "").length < d.places).length, 0);
+      if (!even) continue;
+      const full = outcome(padded(lesson, doubt), schemas, changed, o.now);
+      if (!full || full.key === "error") continue;
+      const score = -0.2 * c.changes - 0.1 * (even - 1);
+      if (!best || score > best.score) best = { score, q: { style: doubt.map((d) => d.column), slot: input.slot, row: c.row, replaces: c.replaces, tables: changed, options: [full, bare].map((t, i) => ({ key: `${i ? "bare" : "full"}`, rows: t.table.rows, columns: t.table.columns, weight: 0.5 })) } };
+    }
+  }
+  return best?.q;
+}
+/** The same rule with every figure written out to its full places. */
+export function padded(l: Lesson, columns: { column: string; places: number }[]): Lesson {
+  return { ...l, recipe: { ...l.recipe, steps: [...l.recipe.steps, { op: "derive", set: Object.fromEntries(columns.map((d) => [d.column, `fixed(num(${printName(d.column)}), ${d.places})`])) }] } };
 }
 
 /** For a long file: a few of its own rows that the rules would report differently. */

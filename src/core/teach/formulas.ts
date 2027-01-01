@@ -205,10 +205,14 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       check({ expr: `${a.expr} / ${t.expr}`, v: a.v.map((x) => x / t.v[0]), cost: a.cost + 2, simple: false });
     }
     if (found.length && Math.min(...found.map((f) => f.cost)) < (quick ? 4.5 : 2.2)) return;
+    // "Units used" is one reading less another before it is anything else.
+    const gaps: Num[] = [];
+    if (spread && k > 2)
+      for (const a of base.slice(0, 10))
+        for (const b of base.slice(0, 10)) if (a !== b && !/days_|minutes_|hours_/.test(a.expr + b.expr) && a.v.every((x, i) => x >= b.v[i]) && gaps.length < 24) gaps.push({ expr: `(${a.expr} - ${b.expr})`, v: a.v.map((x, i) => x - b.v[i]), cost: a.cost + b.cost + 0.5, simple: true });
     if (spread)
-      for (const e of base) {
-        scaled(e);
-        shifted(e);
+      for (const e of [...base, ...gaps]) {
+        if (!gaps.includes(e)) scaled(e), shifted(e);
         // y = a·x + b
         const j = e.v.findIndex((x) => x !== e.v[0]);
         if (j > 0 && k > 2) {
@@ -307,7 +311,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     function tiered() {
       if (!spread || holes || k < 4) return;
       const ones = new Float64Array(k).fill(1);
-      for (const e of top.filter((t) => !/days_|minutes_/.test(t.expr)).slice(0, 8))
+      for (const e of [...top.filter((t) => !/days_|minutes_/.test(t.expr)).slice(0, 8), ...gaps])
         for (const b of hint.numbers) {
           const [low, high] = [e.v.map((x) => Math.min(x, b)), e.v.map((x) => Math.max(0, x - b))];
           if (b <= 0 || !high.some((x) => x > 0) || !high.some((x) => x === 0)) continue;
@@ -330,6 +334,15 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
           const cost = e.cost + 1.6 + (hint.numbers.has(n) ? 0 : 1.2);
           if (v.every((x, i) => Math.floor(x + 1e-9) === yv[i])) push(`floor(${wrap(e)} / ${n})`, cost);
           else if (v.every((x, i) => Math.ceil(x - 1e-9) === yv[i])) push(`ceil(${wrap(e)} / ${n})`, cost + 0.3);
+        }
+      // "Enough whole packs to cover the gap."
+      for (const e of [...top.slice(0, 8), ...gaps])
+        for (const c of top.slice(0, 8)) {
+          if (c.expr === e.expr || e.expr.includes(c.expr) || c.v.some((x) => x <= 0)) continue;
+          const cost = e.cost + c.cost + 1.4;
+          if (e.v.every((x, i) => Math.ceil(x / c.v[i] - 1e-9) === yv[i])) push(`ceil(${e.expr} / ${c.expr})`, cost);
+          if (e.v.every((x, i) => Math.floor(x / c.v[i] + 1e-9) === yv[i])) push(`floor(${e.expr} / ${c.expr})`, cost + 0.1);
+          if (e.v.every((x, i) => Math.floor(x / c.v[i] + 1e-9) + 1 === yv[i])) push(`floor(${e.expr} / ${c.expr}) + 1`, cost + 0.9);
         }
     }
     /** "Five or more get 10% off", "delivery is free over 50": the same sum, changed for some of the rows. */

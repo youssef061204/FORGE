@@ -47,5 +47,7 @@ export function rates(columns: ArrayLike<number>[], y: ArrayLike<number>, half: 
   }
   return undefined;
 }
+/** A rate the sentence gives, as itself or as a percentage: "25% extra" is 1.25. */
+export const spoken = (c: number, numbers: Set<number>) => [...numbers].some((h) => [h, h / 100, 1 + h / 100, 1 - h / 100].some((x) => Math.abs(x - Math.abs(c)) < 1e-9));
 /** Digits that carry meaning: 24 has two, 0.05 has one. */
 export const weight = (c: number) => String(Math.abs(c)).replace(/0+$|\.|^0+/g, "").length;

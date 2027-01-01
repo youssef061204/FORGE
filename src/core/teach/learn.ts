@@ -8,7 +8,7 @@ import { decode, type Format } from "../codec";
 import { profileTable, schemaOf } from "../profile";
 import { compileRecipe, runPlan } from "../recipe/engine";
 import { roundTo } from "../recipe/functions";
-import { printName } from "../recipe/expr";
+import { printName, quoteText } from "../recipe/expr";
 import type { FileShape, Recipe, Step } from "../recipe/schema";
 import { isRecord, type Json, type Row, type Table } from "../table";
 import { alongRows, datePatterns, cellKey, cellOf, clockGaps, numbersOf, clockFeatures, spelledDates, columnFeatures, derived, pairFeatures, feature, type Feature } from "./features";
@@ -16,7 +16,7 @@ import { atomsFor, has, isCode, type Atom } from "./filters";
 import { DIFFERENT, disagreement, hintFrom, labelLimits, readAgainst, type Hint } from "./hint";
 import { agreeing, type Settled } from "./ask";
 import { choice, nameBonus } from "./formulas";
-import { rates, weight } from "./solve";
+import { rates, spoken, weight } from "./solve";
 import { totalStep } from "./total";
 import { explainRows, UNSURE, type Report, type RowPlan } from "./rows";
 
@@ -128,7 +128,7 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
     if (!read) {
       const raw = [...columnFeatures(view.table)];
       raw.push(...clockFeatures(raw, now));
-      readings.set(view, (read = { raw, all: [...raw, ...derived(raw), ...(want.rows >= view.table.rows.length - 1 && want.rows > 1 ? alongRows(raw) : []), ...spelledDates(raw, spelled)] }));
+      readings.set(view, (read = { raw, all: [...raw, ...derived(raw), ...(want.rows >= view.table.rows.length - 1 && want.rows > 1 ? alongRows(raw) : []), ...spelledDates(raw, spelled), ...bands(want, raw)] }));
     }
     const { raw, all } = read;
     const n = view.table.rows.length;
@@ -197,10 +197,45 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
   return { lessons: lessons.slice(0, options.keep ?? 12), tried, ms: Date.now() - started };
 }
 
+/** "0-30", "31-60", "60+": the labels say where each band ends, so any number in the file can be sorted into them. */
+function bands(want: Report, raw: Feature[]): Feature[] {
+  const out: Feature[] = [];
+  for (const values of want.values) {
+    const labels = [...new Set(values.filter((v): v is string => typeof v === "string" && v !== ""))];
+    if (labels.length < 2 || labels.length > 8) continue;
+    const cut = labels.map((label) => {
+      const t = label.replace(/(\d),(?=\d{3})/g, "$1");
+      const range = /(\d+(?:\.\d+)?)\s?(?:-|–|to)\s?(\d+(?:\.\d+)?)/.exec(t);
+      const open = /(\d+(?:\.\d+)?)\s?\+|(?:over|above|more than|>)\s?(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?) or (?:more|over)/i.exec(t);
+      const under = /(?:under|below|less than|<)\s?(\d+(?:\.\d+)?)/i.exec(t);
+      return range ? { label, from: Number(range[1]), to: Number(range[2]), op: "<=" } : open ? { label, from: Number(open[1] ?? open[2] ?? open[3]), to: Infinity, op: "<=" } : under ? { label, from: -Infinity, to: Number(under[1]), op: "<" } : undefined;
+    });
+    if (cut.some((c) => !c) || cut.filter((c) => c!.to === Infinity).length > 1) continue;
+    const order = (cut as { label: string; from: number; to: number; op: string }[]).sort((a, b) => a.from - b.from || a.to - b.to);
+    const touching = order.some((c, i) => i && c.from === order[i - 1].to && c.to !== Infinity);
+    for (const f of raw) {
+      if (!f.nums || f.test) continue;
+      for (const op of touching ? ["<", "<="] : ["<="]) {
+        const last = order.at(-1)!;
+        const e = f.column ? `num(${f.expr})` : f.expr;
+        const how = (c: { op: string }) => (c.op === "<" ? "<" : op);
+        const at = (x: number) => (order.slice(0, -1).find((c) => (how(c) === "<" ? x < c.to : x <= c.to)) ?? last).label;
+        const vs = f.nums.map((x) => (x === null ? null : at(x)));
+        if (!labels.every((l) => vs.includes(l))) continue;
+        out.push(feature(`${order.slice(0, -1).map((c) => `if(${e} ${how(c)} ${c.to}, ${quoteText(c.label)}, `).join("")}${quoteText(last.label)}${")".repeat(order.length - 1)}`, vs, 2.2 + f.cost * 0.5 + (op === "<" ? 0 : 0.1)));
+      }
+    }
+  }
+  return out;
+}
+
 type Dress = { column: string; expr: string };
 /** How the report writes its numbers: 12.50, 1,234.00, $8.00, 45%. */
 function dressing(want: Report): Dress[] {
   const out: Dress[] = [];
+  // Places every figure shows, and whether one of them ends in a nought nobody would write by accident.
+  const shown = want.values.map((vs) => vs.filter((v): v is string => typeof v === "string" && v !== "").map((v) => /^[^\d\s.,-]*-?[\d,]+\.(\d+)(?:\s?%)?$/.exec(v)?.[1]));
+  const padded = new Set(shown.filter((ps) => ps.length && ps.every((p) => p && p.length === ps[0]!.length) && ps.some((p) => p!.endsWith("0"))).map((ps) => ps[0]!.length));
   want.columns.forEach((column, j) => {
     const vs = want.values[j].filter((v): v is string => typeof v === "string" && v !== "");
     if (!vs.length || want.keys[j].some((k) => k !== "" && !k.startsWith("#"))) return;
@@ -210,7 +245,7 @@ function dressing(want: Report): Dress[] {
     if (!one(1) || !one(4)) return;
     const places = new Set(m.map((x) => x![3]?.length ?? 0));
     const [before, after, commas] = [m[0]![1], m[0]![4] ?? "", m.some((x) => x![2].includes(","))];
-    const even = places.size === 1 && [...places][0] > 0 && vs.some((v) => /\.\d*0$/.test(v.replace(/\s?%$/, "")));
+    const even = places.size === 1 && padded.has([...places][0]);
     if (!before && !after && !commas && !even) return;
     const plain = `num(${printName(column)})`;
     const body = places.size === 1 ? `fixed(${plain}, ${[...places][0]}${commas ? ", ','" : ""})` : plain;
@@ -617,6 +652,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
           items.push({ expr: `${two[a].expr} * ${two[b].expr} * (1 - ${c.expr} / 100)`, values: product.map((x, i) => (x === null || c.nums![i] === null ? null : x * (1 - c.nums![i]! / 100))), cost: 4.4 });
           items.push({ expr: `${two[a].expr} * ${two[b].expr} * (1 - ${c.expr})`, values: product.map((x, i) => (x === null || c.nums![i] === null ? null : x * (1 - c.nums![i]!))), cost: 4.4 });
         }
+        for (const [x, y] of [[two[a], two[b]], [two[b], two[a]]]) for (const [sign, s] of [["+", 1], ["-", -1]] as const) items.push({ expr: `${x.expr} * (1 ${sign} ${y.expr} / 100)`, values: zip(x, y, (p, q) => p * (1 + (s * q) / 100)), cost: 3.2 });
         items.push({ expr: `${two[a].expr} + ${two[b].expr}`, values: zip(two[a], two[b], (x, y) => x + y), cost: 2.8 });
       }
       items.push({ expr: `${two[a].expr} - ${two[b].expr}`, values: zip(two[a], two[b], (x, y) => x - y), cost: 2.6 });
@@ -672,7 +708,9 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
   const allConditions = () => {
     if (conditions) return conditions;
     const list = atomsFor([...raw, ...all.filter((f) => /^(month_key|year|weekday|month)\(/.test(f.expr))], whole, hint);
-    for (const f of raw.filter((x) => x.nums && x.column && !isCode(x))) {
+    // How late, how long: a limit on the time between two columns.
+    const gaps = pairFeatures(raw).filter((f) => /^(days|minutes)_between/.test(f.expr));
+    for (const f of [...raw.filter((x) => x.nums && x.column && !isCode(x)), ...gaps]) {
       const vs = [...new Set(f.nums!.filter((x): x is number => x !== null))].sort((a, b) => a - b);
       const marks = new Set<number>([0, ...hint.numbers, ...(vs.length <= 25 ? vs : [])]);
       for (let i = 1; i < vs.length && vs.length <= 60; i++) {
@@ -686,7 +724,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
           f.nums!.forEach((x, i) => {
             if (x !== null && (op === ">" ? x > t : op === ">=" ? x >= t : op === "<" ? x < t : x <= t)) (bits[i >> 5] |= 1 << (i & 31)), on++;
           });
-          if (on && on < n) list.push({ expr: `num(${f.expr}) ${op} ${t}`, bits, cost: 3.2 + 0.4 * String(t).replace(/0+$|\./g, "").length + (hint.numbers.has(t) ? -1.5 : 0) + (op.length > 1 ? 0.1 : 0), uses: f.expr });
+          if (on && on < n) list.push({ expr: `${f.column ? `num(${f.expr})` : f.expr} ${op} ${t}`, bits, cost: 3.2 + 0.4 * String(t).replace(/0+$|\./g, "").length + (hint.numbers.has(t) ? -1.5 : 0) + (op.length > 1 ? 0.1 : 0), uses: f.expr });
         }
     }
     return (conditions = list.sort((a, b) => a.cost - b.cost).slice(0, 900));
@@ -736,8 +774,8 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
       for (const it of [undefined, ...items.slice(0, 14)]) {
         const part = ks.map((k) => wantKey.map((w) => groups.get(w)!.reduce((s, i) => s + (f.keys[i] === k ? (it ? (it.values[i] ?? 0) : 1) : 0), 0)));
         const cs = rates(part, y, 0.5 * 10 ** -D + 1e-9);
-        if (!cs || cs.some((c) => weight(c) > (hint.numbers.has(c) ? 5 : 2)) || new Set(cs).size < 2) continue;
-        const cost = 2 + f.cost + (it?.cost ?? 0.6) + cs.reduce((s, c) => s + (c === 0 || hint.numbers.has(c) ? 0.3 : 0.9 + 0.5 * weight(c)), 0);
+        if (!cs || cs.some((c) => weight(c) > (spoken(c, hint.numbers) ? 5 : 2)) || new Set(cs).size < 2) continue;
+        const cost = 2 + f.cost + (it?.cost ?? 0.6) + cs.reduce((s, c) => s + (c === 0 || spoken(c, hint.numbers) ? 0.3 : 0.9 + 0.5 * weight(c)), 0);
         const expr = `sum(${it ? `${/ [-+] /.test(it.expr) ? `(${it.expr})` : it.expr} * ` : ""}${f.show(ks, cs)})`;
         found.push({ cost, agg: { expr, fn: "sum", of: "", cost, run: (rows) => rows.reduce((s, i) => s + cs[ks.indexOf(f.keys[i])] * (it ? (it.values[i] ?? 0) : 1), 0) } });
       }

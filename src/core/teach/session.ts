@@ -2,7 +2,7 @@
 import { profileTable, schemaOf } from "../profile";
 import type { InputSchemas } from "../recipe/engine";
 import type { Table } from "../table";
-import { agreeing, keyOfTable, nextQuestion, smallQuestion, type Question, type Settled } from "./ask";
+import { agreeing, keyOfTable, nextQuestion, padded, smallQuestion, styleQuestion, type Question, type Settled } from "./ask";
 import { hintFrom } from "./hint";
 import { learn, readReport, type Lesson, type TeachInput, type TeachReport } from "./learn";
 
@@ -17,6 +17,8 @@ export type Session = {
   grown: { inputs: TeachInput[]; report: TeachReport };
   question?: Question;
   asked: number;
+  /** columns whose way of writing figures has been settled */
+  styled?: string[];
   ms: number;
 };
 export type Answer = { option: number } | { table: Table } | "none" | "skip";
@@ -32,13 +34,42 @@ export function begin(inputs: TeachInput[], report: TeachReport, o: { hint?: str
 
 /** Past this many rows, questions are about a handful of them. */
 const LONG = 40;
-const ask = (s: Session) => (s.inputs.some((i) => i.table.rows.length > LONG) ? smallQuestion : nextQuestion)(s.lessons, s.grown.inputs, schemasOf(s.inputs), { now: s.now, hint: hintFrom(s.hint ?? ""), seed: s.asked + 1 });
+const rule = (s: Session) => (s.inputs.some((i) => i.table.rows.length > LONG) ? smallQuestion : nextQuestion)(s.lessons, s.grown.inputs, schemasOf(s.inputs), { now: s.now, hint: hintFrom(s.hint ?? ""), seed: s.asked + 1 });
+
+/** Columns of worked-out figures whose places are always full, without one that ends in a nought. */
+function unsaid(s: Session): { column: string; places: number }[] {
+  const best = s.lessons[0];
+  if (!best || s.report.format === "json" || s.report.format === "text") return [];
+  const t = readReport(s.report).table;
+  const text = JSON.stringify(best.recipe.steps);
+  const open = t.columns.flatMap((column) => {
+    if (s.styled?.includes(column)) return [];
+    const ps = t.rows.map((r) => String(r[column] ?? "")).filter(Boolean).map((v) => /^-?\d+\.(\d+)$/.exec(v)?.[1]);
+    const made = best.recipe.steps.some((x) => (x.op === "derive" || x.op === "summarize") && column in x.set && !/^\w+$/.test(x.set[column]));
+    return ps.length && made && ps.every((p) => p && p.length === ps[0]!.length && !p.endsWith("0")) && !text.includes(`fixed(num(${column})`) ? [{ column, places: ps[0]!.length }] : [];
+  });
+  // Money may be written one way and percentages another: one question each.
+  return open.filter((d) => d.places === Math.max(...open.map((x) => x.places)));
+}
+/** Rules first; then, if nothing else is open, how to write the figures. */
+function ask(s: Session): Question | undefined {
+  const q = rule(s);
+  if (q) return q;
+  const doubt = unsaid(s);
+  return doubt.length ? styleQuestion(s.lessons[0], doubt, s.inputs, schemasOf(s.inputs), { now: s.now, seed: s.asked + 1 }) : undefined;
+}
 
 /** Takes one answer in. The answered row joins the example, so the search sees it too. */
 export function answer(s: Session, a: Answer): Session {
   const q = s.question;
   if (!q) return s;
   const started = Date.now();
+  if (q.style) {
+    const full = a !== "none" && a !== "skip" && ("option" in a ? q.options[a.option].key === "full" : a.table.rows.some((r) => q.style!.some((c) => /\.\d*0$/.test(String(r[c] ?? "")))));
+    const doubt = unsaid(s);
+    const next: Session = { ...s, asked: s.asked + 1, styled: [...(s.styled ?? []), ...doubt.map((d) => d.column)], question: undefined, lessons: full ? s.lessons.map((l) => padded(l, doubt)) : s.lessons };
+    return { ...next, question: ask(next) };
+  }
   // "That can't happen here": no answer, so try another row.
   if (a === "skip") {
     const next = { ...s, asked: s.asked + 1, question: undefined };

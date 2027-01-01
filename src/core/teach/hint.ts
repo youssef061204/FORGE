@@ -160,7 +160,9 @@ export const DIFFERENT = /\b(different|distinct|unique|separate|how many (?!rows
 export function disagreement(recipe: Recipe, hint: Hint): number {
   if (!hint.text.trim()) return 0;
   const steps = recipe.steps.filter((s) => !(s.op === "derive" && "original_order" in s.set));
-  const text = JSON.stringify(steps);
+  const groups = new Set(steps.flatMap((s) => (s.op === "summarize" ? s.by ?? [] : [])));
+  // Groups listed from A to Z need no mention.
+  const text = JSON.stringify(steps.filter((s) => !(s.op === "sort" && s.by.length === 1 && groups.has(s.by[0]))));
   let d = 0;
   for (const [said, done, weight] of IDEAS) {
     const [a, b] = [said.test(hint.text), done.test(text)];

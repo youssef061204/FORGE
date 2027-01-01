@@ -45,6 +45,13 @@ export function teach(task: Task, truth: Truth | undefined, o: { hint: boolean; 
       if (option < 0) option = q.options.findIndex((x) => keys.includes(x.key));
       // None of the choices is right, so the person writes what the report should say.
       if (option < 0) written = readReport(r).table;
+      // How figures are written: the text itself decides, by the cells in question.
+      if (q.style) {
+        const t = readReport(r).table;
+        const cells = (x: Table) => x.rows.map((row) => q.style!.map((c) => String(row[c] ?? "")).join("|")).join("\n");
+        option = q.options.findIndex((x) => cells(x) === cells(t));
+        if (option < 0) option = -2;
+      }
     } catch {
       option = -2;
     }

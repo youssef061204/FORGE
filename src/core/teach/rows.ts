@@ -3,9 +3,12 @@
  * how each column was worked out. Grouped reports use this too, on a table
  * with one row per group.
  */
-import type { Json } from "../table";
+import type { Json, Table } from "../table";
+import { profileTable, schemaOf } from "../profile";
+import { compileRecipe, runPlan } from "../recipe/engine";
+import { printName } from "../recipe/expr";
 import { roundTo } from "../recipe/functions";
-import { type Feature } from "./features";
+import { feature, type Feature } from "./features";
 import { atomsFor, learnFilter, type Atom, type Target } from "./filters";
 import type { Hint } from "./hint";
 import { formulasFor, nameBonus, type Formula } from "./formulas";
@@ -131,6 +134,27 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
     if (!f) known.set(id, (f = formulasFor(report.columns[j], report.values[j], features, rows, o.hint, report.keys[j][0]?.startsWith("#") ? 4 : 9, o.quick)));
     return f;
   };
+  const leaned = new Map<string, Formula[]>();
+  const lean = (columns: { name: string; options: Formula[] }[], rows: number[]) => {
+    const worked: Feature[] = [];
+    columns.forEach((c, j) => {
+      const best = c.options[0];
+      if (!best || best.column || best.cost > 8 || !report.keys[j].every((k) => k.startsWith("#"))) return;
+      const inner = /^round\((.*?)(?:, \d+)?\)$/.exec(best.expr)?.[1];
+      for (const e of new Set([inner, best.expr])) {
+        const vs = e && evaluate(e, features, n, rows);
+        if (vs) worked.push(feature(`(${e})`, vs, 1.3 + best.cost * 0.15, report.columns[j]));
+      }
+    });
+    if (!worked.length) return;
+    columns.forEach((c, j) => {
+      if (c.options.length && c.options[0].cost <= 6.5) return;
+      const id = `${j}|${rows.join()}`;
+      let f = leaned.get(id);
+      if (!f && !report.keys[j].includes(UNSURE)) leaned.set(id, (f = formulasFor(report.columns[j], report.values[j], [...worked.filter((w) => w.column !== c.name), ...features.filter((x) => x.column)], rows, o.hint, 4, false).filter((x) => x.cost < (c.options[0]?.cost ?? Infinity))));
+      c.options = [...(f ?? []), ...c.options].sort((x, y) => x.cost - y.cost);
+    });
+  };
   for (const a of align(report, features, n, o.hint, o.forced)) {
     if (late()) break;
     if (plans.length > 6 && a.cost > cheapest + 4) break;
@@ -138,7 +162,7 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
     const once = a.need.every((k) => k === 1);
     const spare = a.have.some((h, c) => h > a.need[c]);
     const outsiders = a.classOf.some((c) => c < 0);
-    const tries: { where?: Atom; firsts?: number[]; best?: RowPlan["best"]; bits?: Uint8Array; distinct: boolean; limit?: number; sort?: string[]; cost: number }[] = [];
+    const tries: { where?: Atom; firsts?: number[]; best?: RowPlan["best"]; bits?: Uint8Array; distinct: boolean; limit?: number; sort?: string[]; tied?: true; cost: number }[] = [];
     const complete = a.picks.size === report.columns.length;
     if (enough && !spare && !outsiders) {
       tries.push({ distinct: false, cost: 0 });
@@ -147,7 +171,7 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
         for (const w of atomsFor(filterFeatures, { n, classOf: a.classOf, need: a.need, distinct: false }, o.hint).filter((x) => x.said && x.bits.every((b, k) => b === (k === x.bits.length - 1 && n % 32 ? (1 << n % 32) - 1 : -1 >>> 0) || b === -1)).slice(0, 20)) tries.push({ where: w, distinct: false, cost: 0.3 + w.cost * 0.3 });
     }
     if (once && spare && !outsiders && complete) tries.push({ distinct: true, cost: 1 });
-    if (enough && (spare || outsiders)) tries.push(...topRows(a, report, features, n, o.hint));
+    if (enough && (spare || outsiders)) tries.push(...topRows(a, report, features, n, o.hint, o.grouped === true));
     if (outsiders || (spare && !(once && complete))) {
       const target: Target = { n, classOf: a.classOf, need: a.need, distinct: false };
       if (enough) for (const w of learnFilter(atomsFor(filterFeatures, target, o.hint), target, Math.max(60, o.keep ?? 0), o.hint)) tries.push({ where: w, distinct: false, cost: w.cost });
@@ -178,16 +202,18 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
       for (const i of kept) queue[a.classOf[i]].push(i);
       const rows = a.reportClass.map((c) => queue[c].shift()!);
       const columns: { name: string; options: Formula[] }[] = [];
-      let ok = true;
-      for (let j = 0; j < report.columns.length && ok; j++) {
+      let missing = 0;
+      for (let j = 0; j < report.columns.length && missing < 3; j++) {
         const f = a.picks.get(j);
         const options = f ? [{ expr: f.expr, cost: f.cost + nameBonus(report.columns[j], f.column), column: f.column }] : formulas(j, rows);
-        ok = options.length > 0;
+        if (!options.length) missing++;
         columns.push({ name: report.columns[j], options });
       }
-      if (!ok) continue;
+      // A share of the value, a pass mark for the total: one column of the report worked out from another.
+      if (columns.length === report.columns.length && columns.some((c) => !c.options.length || c.options[0].cost > 6.5)) lean(columns, rows);
+      if (columns.length < report.columns.length || columns.some((c) => !c.options.length)) continue;
       const grouped = t.firsts?.length && rows.every((r, i) => i === 0 || t.firsts![r] > t.firsts![rows[i - 1]]);
-      const orders: ({ sort?: string[]; cost: number } | undefined)[] = t.sort ? [{ sort: t.sort, cost: 0 }] : orderOf(rows, features, report, kept, o.grouped === true, o.hint.order !== undefined, o.hint.ties);
+      const orders: ({ sort?: string[]; cost: number } | undefined)[] = t.sort ? [{ sort: t.sort, cost: t.tied ? 0.9 : 0 }, ...(o.grouped && !t.tied && t.limit && t.sort.length === 1 && a.picks.get(0)?.column ? [{ sort: [...t.sort, a.picks.get(0)!.expr], cost: 0.9 }] : [])] : orderOf(rows, features, report, kept, o.grouped === true, o.hint.order !== undefined, o.hint.ties);
       let order = orders[0];
       // Groups listed in the order they first appear.
       const byGroup = grouped && (!order || order.cost > 0.3);
@@ -205,6 +231,21 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
     }
   }
   return plans.sort((a, b) => a.cost - b.cost).slice(0, o.keep ?? 90);
+}
+
+/** What an expression gives on some of the rows; the others stay empty. */
+function evaluate(expr: string, features: Feature[], n: number, rows: number[]): Json[] | undefined {
+  const cols = features.filter((f) => f.column && f.expr === printName(f.column));
+  const table: Table = { columns: cols.map((f) => f.column!), rows: rows.map((r) => Object.fromEntries(cols.map((f) => [f.column!, f.values[r] ?? null]))) };
+  try {
+    const out = runPlan(compileRecipe({ inputs: [{ slot: "t" }], steps: [{ op: "derive", set: { zz_worth: expr } }], outputs: [{ kind: "file", name: "t.json", format: "json" }] }, { t: schemaOf(profileTable(table)) }, {}), { t: table }, {}).outputs[0];
+    if (out.kind !== "file") return undefined;
+    const vs: Json[] = new Array(n).fill(null);
+    out.table.rows.forEach((r, i) => (vs[rows[i]] = r.zz_worth ?? null));
+    return vs;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Sort keys that turn the kept rows, in their own order, into the report's order. */
@@ -251,19 +292,21 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
       : [];
   const single = ok1.sort((x, y) => x.cost - y.cost).filter((k, i) => ok1.findIndex((o) => o.expr === k.expr) === i).slice(0, told ? 10 : 6);
   // A table already in date order needs no sort; a grouped table in A–Z order probably was sorted.
+  // Counts and totals often tie; the group's own name then decides, but only a question can tell.
+  const tie = (k: Key) => (!grouped || ties || !k.expr.endsWith(" desc") ? [] : keys.filter((b) => b.expr === "\u00000" && k.expr !== "\u00000 desc" && k.cmp.every((c, i) => i === 0 || c < 0 || b.cmp[i] <= 0)).map((b) => ({ sort: [k.expr, b.expr], cost: k.cost + 0.9 })));
   if (natural) {
     const strict = single.filter((k) => k.cmp.filter((c, i) => i > 0 && c < 0).length >= Math.max(1, (rows.length - 1) * 0.5));
     const few = 2 / rows.length;
-    if (told) return [...strict.map((k) => ({ sort: [k.expr], cost: 0.3 + (k.cost - 1.1) * 0.5 })), { cost: 1 }, ...strict.slice(0, 3).flatMap(second)];
+    if (told) return [...strict.map((k) => ({ sort: [k.expr], cost: 0.3 + (k.cost - 1.1) * 0.5 })), { cost: 1 }, ...strict.slice(0, 3).flatMap(second), ...strict.slice(0, 2).flatMap(tie)];
     // Weeks and months are listed in order on purpose.
     const dated = grouped && strict.find((k) => /^\u0000\d+$/.test(k.expr) && report.keys[Number(k.expr.slice(1))].every((v) => /^\d{4}-\d{2}/.test(v)));
     if (dated) return [{ sort: [dated.expr], cost: 0.3 }, { cost: 0.6 }];
-    const sorts = strict.map((k) => ({ sort: [k.expr], cost: (grouped && rows.length >= 4 ? 0.4 : 1.2 + few) + k.cost - 1.1 }));
-    return grouped && rows.length >= 4 && sorts.length ? [...sorts, { cost: 0.9 }] : [{ cost: 0 }, ...sorts];
+    const sorts = strict.map((k) => ({ sort: [k.expr], cost: (grouped && rows.length >= 3 ? 0.4 : 1.2 + few) + k.cost - 1.1 }));
+    return grouped && rows.length >= 3 && sorts.length ? [...sorts, { cost: 0.9 }] : [{ cost: 0 }, ...sorts];
   }
   // "Most first" may hold with ties that only a second key puts in order.
   const tied = told && single.length ? keys.filter((k) => k.cmp.every((c) => c <= 0) && !single.some((s) => s.expr === k.expr)).slice(0, 4).flatMap((a) => keys.filter((b) => b.expr.replace(/ desc$/, "") !== a.expr.replace(/ desc$/, "") && a.cmp.every((c, i) => i === 0 || c < 0 || b.cmp[i] < 0 || (b.cmp[i] === 0 && steady(i)))).slice(0, 3).map((b) => ({ sort: [a.expr, b.expr], cost: a.cost + 0.2 + b.cost * 0.3 }))) : [];
-  if (single.length) return [...tied, ...single.slice(0, 3).flatMap(second), ...single.map((k) => ({ sort: [k.expr], cost: k.cost }))];
+  if (single.length) return [...tied, ...single.slice(0, 3).flatMap(second), ...single.map((k) => ({ sort: [k.expr], cost: k.cost })), ...single.slice(0, 2).flatMap(tie)];
   const loose = keys.filter((k) => k.cmp.every((c) => c <= 0));
   for (const a of loose)
     for (const b of keys)
@@ -276,10 +319,12 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
 }
 
 /** "The five largest": the report is the start of a sorted table. */
-function topRows(a: Alignment, report: Report, features: Feature[], n: number, hint: Hint) {
-  const out: { bits: Uint8Array; distinct: boolean; limit: number; sort: string[]; cost: number }[] = [];
+function topRows(a: Alignment, report: Report, features: Feature[], n: number, hint: Hint, grouped = false) {
+  const out: { bits: Uint8Array; distinct: boolean; limit: number; sort: string[]; cost: number; tied?: true }[] = [];
   const m = report.rows;
   if (m < 1 || m >= n) return out;
+  // Groups level on the count, in the order of their names.
+  const name = grouped ? features.find((f) => f.column && !f.nums && new Set(f.keys).size === n) : undefined;
   for (const f of features) {
     if (!f.column || (!f.nums && !f.days)) continue;
     const v = f.nums ?? f.days!;
@@ -289,7 +334,17 @@ function topRows(a: Alignment, report: Report, features: Feature[], n: number, h
       const bits = new Uint8Array(n);
       order.forEach((i) => (bits[i] = 1));
       const e = f.nums ? `num(${f.expr})` : f.expr;
-      out.push({ bits, distinct: false, limit: m, sort: [desc ? `${e} desc` : e], cost: (hint.numbers.has(m) ? 1.4 : 2.8 + ([1, 3, 5, 10, 20, 25, 50, 100].includes(m) ? 0 : 1.6)) + (desc ? 0 : 0.5) + (f.cost - 1) });
+      const cost = (hint.numbers.has(m) ? 1.4 : 2.8 + ([1, 3, 5, 10, 20, 25, 50, 100].includes(m) ? 0 : 1.6)) + (desc ? 0 : 0.5) + (f.cost - 1);
+      out.push({ bits, distinct: false, limit: m, sort: [desc ? `${e} desc` : e], cost });
+    }
+    if (name && name !== f) {
+      const by = (x: number, y: number) => (name.keys[x] < name.keys[y] ? -1 : 1);
+      const order = [...v.keys()].filter((i) => v[i] !== null).sort((x, y) => v[y]! - v[x]! || by(x, y)).slice(0, m);
+      if (order.length < m || !order.every((i, k) => a.classOf[i] === a.reportClass[k])) continue;
+      const bits = new Uint8Array(n);
+      order.forEach((i) => (bits[i] = 1));
+      const e = f.nums ? `num(${f.expr})` : f.expr;
+      out.push({ bits, distinct: false, limit: m, sort: [`${e} desc`, name.expr], tied: true, cost: (hint.numbers.has(m) ? 1.4 : 2.8 + ([1, 3, 5, 10, 20, 25, 50, 100].includes(m) ? 0 : 1.6)) + (f.cost - 1) });
     }
   }
   if (a.reportClass.every((c, i) => a.classOf[i] === c)) {
