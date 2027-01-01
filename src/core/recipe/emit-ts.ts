@@ -166,6 +166,11 @@ function step(s: Step, i: number, src: string, out: string): string {
       }
       L(`const ${out} = T.slice(${s.offset ?? 0}, ${(s.offset ?? 0) + s.n});`);
       break;
+    case "total":
+      L(`const ${out}: Row[] = (() => { const g = T; const o: Row = {}; for (const c of columns(T, cols[${S(src)}])) o[c] = null;`);
+      for (const [col, x] of Object.entries(s.set)) L(`  o[${S(col)}] = ${e(x, true, "g")};`);
+      L(`  return [...T, o]; })();`);
+      break;
     case "union":
       L(`const ${out} = [...T, ...tables[${S(s.with)}]];`);
       break;

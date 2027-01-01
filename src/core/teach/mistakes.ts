@@ -3,23 +3,37 @@
  * that breaks the rule every other cell follows. This looks for that cell.
  */
 import { runPlan, compileRecipe } from "../recipe/engine";
+import { encodeTable } from "../codec";
 import type { Json } from "../table";
 import { cellKey } from "./features";
 import { learn, readReport, type Lesson, type TeachInput, type TeachReport } from "./learn";
 import { schemasOf } from "./session";
+import { beforeTotal, totalStep } from "./total";
 
 export type Mistake = { row: number; column: string; /** what stands in the report */ says: Json; /** what the rule gives */ gives: Json; /** the rest of that line, to find it by */ line: Record<string, Json>; lesson: Lesson };
 
 /** Beyond this, a "rule" is a coincidence dressed up, and nobody should be told they made a mistake because of it. */
-const PLAIN = 3.6;
+const PLAIN = 4.2;
 /** A rule dearer than this for each column is worth doubting. */
-export const DOUBT = 2.2;
+export const DOUBT = 3.2;
 /** Past this it is a guess, and is shown as one. */
 export const GUESS = 4.4;
 export const perColumn = (l: Lesson, columns: number) => l.cost / (columns + 2);
 
 export function findMistake(inputs: TeachInput[], report: TeachReport, o: { hint?: string; now?: string; budgetMs?: number; /** the cost of a rule that explains the report as it stands; a slip has to be a much simpler story */ than?: number; onProgress?: (done: number, all: number) => void } = {}): Mistake | undefined {
-  const { table } = readReport(report);
+  const whole = readReport(report).table;
+  const cut = report.format === "csv" || report.format === "tsv" ? beforeTotal(whole) : undefined;
+  if (cut) {
+    // Find the slip in the lines first; if they are all right, it must be in the total.
+    const body: TeachReport = { ...report, text: encodeTable(cut.body, report.format) };
+    const slip = findMistake(inputs, body, o);
+    if (slip) return slip;
+    const end = totalStep(whole);
+    const row = whole.rows.length - 1;
+    const lesson = end && "stuck" in end ? learn(inputs, body, { hint: o.hint, now: o.now, budgetMs: 4000, keep: 1 }).lessons[0] : undefined;
+    return lesson && end && "stuck" in end && perColumn(lesson, whole.columns.length) < PLAIN ? { row, column: end.stuck, says: whole.rows[row][end.stuck] ?? null, gives: end.gives, line: whole.rows[row], lesson } : undefined;
+  }
+  const table = whole;
   const n = table.rows.length;
   if (n < 4 || report.format === "text") return undefined;
   const end = Date.now() + (o.budgetMs ?? 45_000);

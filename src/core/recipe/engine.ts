@@ -555,7 +555,7 @@ function guard<T>(step: number, f: () => T): T {
 
 function compileStep(step: Step, index: number, ctxBase: Omit<Ctx, "columns" | "where" | "step">, columns: ColumnInfo[], tableSchemas: Record<string, ColumnInfo[]>): { columns: ColumnInfo[]; run: CompiledStep["run"] } {
   const windows: Windows = { list: [], values: [], columns };
-  const compiled = compileStepBody(step, index, { ...ctxBase, windows: step.op === "summarize" ? undefined : windows }, columns, tableSchemas);
+  const compiled = compileStepBody(step, index, { ...ctxBase, windows: step.op === "summarize" || step.op === "total" ? undefined : windows }, columns, tableSchemas);
   if (!windows.list.length) return compiled;
   const inner = compiled.run;
   return {
@@ -1076,6 +1076,18 @@ function compileStepBody(step: Step, index: number, ctxBase: Omit<Ctx, "columns"
         run: (t, _, meter) => {
           meter.add(Math.min(t.rows.length, offset + n), index);
           return { columns: t.columns, rows: t.rows.slice(offset, offset + n), lin: t.lin?.slice(offset, offset + n) };
+        },
+      };
+    }
+    case "total": {
+      for (const c of Object.keys(step.set)) need(c, "set");
+      // The same sums as a summary of every row, with the group columns' names free to use.
+      const all = compileStepBody({ op: "summarize", set: step.set }, index, ctxBase, columns, tableSchemas);
+      return {
+        columns,
+        run: (t, tables, meter, track) => {
+          const line = all.run(t, tables, meter, track);
+          return { columns: t.columns, rows: [...t.rows, { ...Object.fromEntries(t.columns.map((c) => [c, null])), ...line.rows[0] }], lin: t.lin && [...t.lin, line.lin?.[0] ?? []] };
         },
       };
     }

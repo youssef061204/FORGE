@@ -17,6 +17,7 @@ import { DIFFERENT, disagreement, hintFrom, labelLimits, readAgainst, type Hint 
 import { agreeing, type Settled } from "./ask";
 import { choice, nameBonus } from "./formulas";
 import { rates, weight } from "./solve";
+import { totalStep } from "./total";
 import { explainRows, UNSURE, type Report, type RowPlan } from "./rows";
 
 export type TeachInput = { slot: string; format: Format; table: Table };
@@ -84,7 +85,10 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
   }
   // 1, 2, 3 … down the page is a position, not something read from the file.
   const places = full.columns.filter((c, j) => full.rows > 2 && full.columns.length > 1 && full.keys[j].every((k, i) => k === `#${i + 1}`) && (/rank|position|place|^(no|nr|number|#)$/i.test(c) || !inputs.some((i) => i.table.columns.some((d) => i.table.rows.slice(0, full.rows).every((r, n) => cellKey(r[d]) === `#${n + 1}`)))));
-  const want = places.length ? reportOf({ columns: shape.table.columns.filter((c) => !places.includes(c)), rows: shape.table.rows }) : full;
+  // "Total, 41, 1,209.50" at the bottom comes from the lines above it, not from the file.
+  const total = report.format === "csv" || report.format === "tsv" ? totalStep(shape.table) : undefined;
+  const ending: Step[] = total && "step" in total ? [total.step] : [];
+  const want = places.length || ending.length ? reportOf({ columns: shape.table.columns.filter((c) => !places.includes(c)), rows: ending.length ? shape.table.rows.slice(0, -1) : shape.table.rows }) : full;
   const before = options.original && { want: reportOf(readReport(options.original.report, asRow).table), tables: Object.fromEntries(options.original.inputs.map((i) => [i.slot, i.table])) };
   const json = report.format === "json";
   const holds = (recipe: Recipe, anyOrder: boolean) => reproduces(recipe, schemas, tables, full, json && !report.table, anyOrder, now) && (!before || reproduces(recipe, schemas, before.tables, before.want, json, anyOrder, now));
@@ -101,7 +105,7 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
   const offer = (view: View, steps: Step[], cost: number, anyOrder: boolean) => {
     const recipe: Recipe = {
       inputs: inputs.filter((i) => view.used.has(i.slot)).map((i) => ({ slot: i.slot, format: i.format })),
-      steps: [...rounded(trim([...view.steps, ...steps]), hint), ...(places.length ? [{ op: "derive" as const, set: Object.fromEntries(places.map((c) => [c, "row_number()"])) }] : [])],
+      steps: [...rounded(trim([...view.steps, ...steps]), hint), ...(places.length ? [{ op: "derive" as const, set: Object.fromEntries(places.map((c) => [c, "row_number()"])) }] : []), ...ending],
       outputs: [{ kind: "file", name: report.name, format: report.format, columns: shape.table.columns, ...(shape.shape ? { shape: shape.shape } : {}) }],
     };
     const key = JSON.stringify(recipe);
@@ -612,12 +616,18 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
       }
       items.push({ expr: `${two[a].expr} - ${two[b].expr}`, values: zip(two[a], two[b], (x, y) => x - y), cost: 2.6 });
     }
+  // Profit: how many, times what each one brings in less what it costs.
+  const few = two.filter((f) => !isCode(f)).slice(0, 6);
+  for (const a of few)
+    for (const b of few)
+      for (const c of few)
+        if (a !== b && b !== c && a !== c) items.push({ expr: `${a.expr} * (${b.expr} - ${c.expr})`, values: a.nums!.map((x, i) => (x === null || b.nums![i] === null || c.nums![i] === null ? null : x * (b.nums![i]! - c.nums![i]!))), cost: 3.3 });
   const days = raw.filter((f) => f.days && f.column).slice(0, 4);
   for (const a of days) for (const b of days) if (a !== b) items.push({ expr: `days_between(${a.expr}, ${b.expr})`, values: a.days!.map((x, i) => (x === null || b.days![i] === null ? null : b.days![i]! - x)), cost: 2.8 });
   for (const g of clockGaps(raw)) items.unshift({ expr: g.expr.replace("minutes", "hours"), values: g.minutes.map((x) => (x === null ? null : x / 60)), cost: 2.6 }, { expr: g.expr, values: g.minutes, cost: 2.7 });
   const some = (rows: number[], v: (number | null)[]) => rows.map((i) => v[i]).filter((x): x is number => x !== null);
   const aggs: Agg[] = [{ expr: "count()", fn: "count", of: "", cost: 1.2, run: (rows) => rows.length }];
-  for (const it of items.sort((a, b) => a.cost - b.cost).slice(0, 90)) {
+  for (const it of items.sort((a, b) => a.cost - b.cost).slice(0, 120)) {
     const c = it.cost;
     const add = (fn: string, extra: number, run: (xs: number[]) => Json) => aggs.push({ expr: `${fn}(${it.expr})`, fn, of: it.column ?? it.expr, cost: c + extra, run: (rows) => run(some(rows, it.values)) });
     aggs.push({ expr: `sum(${it.expr})`, fn: "sum", of: it.column ?? it.expr, cost: c + 0.5, run: (rows) => {

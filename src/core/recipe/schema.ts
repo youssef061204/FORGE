@@ -60,6 +60,8 @@ export const stepSchema = z.discriminatedUnion("op", [
       ...base,
     })
     .strict(),
+  /** One more line at the bottom, worked out from all the others: a total. */
+  z.object({ op: z.literal("total"), set: setMap, ...base }).strict(),
   z.object({ op: z.literal("union"), with: name, ...base }).strict(),
   /** Keeps rows whose key no earlier run of this tool has handled (monitors). */
   z.object({ op: z.literal("unseen"), by: z.array(exprText).min(1).max(8), ...base }).strict(),

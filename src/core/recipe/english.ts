@@ -136,6 +136,8 @@ export function englishStep(step: Step, known: Set<string> = new Set()): string 
     case "limit":
       if (step.by?.length) return `Keep the first ${step.n} rows of each ${list(step.by.map((b) => safeExpr(b)))}.`;
       return step.offset ? `Skip ${step.offset} rows, then keep the next ${step.n}.` : `Keep the first ${step.n} rows.`;
+    case "total":
+      return `Add a line at the bottom with ${list(Object.entries(step.set).map(([col, expr]) => (/^'.*'$/.test(expr) ? `“${expr.slice(1, -1)}” under ${q(col)}` : `${q(col)} = ${safeExpr(expr, true)}`)))}.`;
     case "union":
       return `Add the rows of ${step.with} underneath.`;
     case "unseen":
