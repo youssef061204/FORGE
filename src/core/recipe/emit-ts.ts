@@ -159,6 +159,11 @@ function step(s: Step, i: number, src: string, out: string): string {
       L(`  if (!m && ${s.keep !== "all"}) continue; const o: Row = { ...r }; for (const [n] of fields) delete o[n]; for (const [n, g] of fields) o[n] = m ? (m.groups[g] ?? null) : null; ${out}.push(o); }`);
       break;
     case "limit":
+      if (s.by?.length) {
+        L(`const places = new Map<string, number>();`);
+        L(`const ${out} = T.filter((r) => { const k = H.key([${s.by.map((b) => e(b)).join(", ")}]); const at = places.get(k) ?? 0; places.set(k, at + 1); return at >= ${s.offset ?? 0} && at < ${(s.offset ?? 0) + s.n}; });`);
+        break;
+      }
       L(`const ${out} = T.slice(${s.offset ?? 0}, ${(s.offset ?? 0) + s.n});`);
       break;
     case "union":

@@ -3,7 +3,7 @@
  * readings of it (the month of a date, the part before a comma). Each feature
  * keeps the expression that FORGE's own language would use for it.
  */
-import { SCALARS } from "../recipe/functions";
+import { readDate, SCALARS } from "../recipe/functions";
 import { clockMinutes } from "../recipe/time";
 import { dayText, toDay, toNumber, toText } from "../recipe/values";
 import { printName, quoteText } from "../recipe/expr";
@@ -83,7 +83,7 @@ export function numbersOf(values: Json[]): (number | null)[] | undefined {
   return some ? out : undefined;
 }
 
-const DATE = /^(?:\d{4}-\d{2}-\d{2}(?:$|[T ]\d{2}:\d{2})|\d{1,2}\/\d{1,2}\/\d{4}$)/;
+const DATE = /^(?:\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$|\d{1,2}\/\d{1,2}\/\d{4}$)/;
 export function daysOf(values: Json[]): (number | null)[] | undefined {
   let some = false;
   const out: (number | null)[] = new Array(values.length);
@@ -233,6 +233,20 @@ export function derived(base: Feature[], limit = 400): Feature[] {
     }
   }
   return out;
+}
+
+/** How a column writes its dates, when that isn't YYYY-MM-DD. Both orders are possible until a day passes 12. */
+export function datePatterns(values: Json[]): string[] {
+  const ts = values.filter((v): v is string => typeof v === "string" && v.trim() !== "").map((v) => v.trim());
+  if (!ts.length || ts.length < values.length * 0.5) return [];
+  const works = (p: string) => ts.every((t) => { try { return readDate(t, p) !== null; } catch { return false; } });
+  const sep = /^\d{1,2}([/.-])\d{1,2}\1\d{2}(?:\d{2})?$/.exec(ts[0])?.[1];
+  const yy = /\d{4}$/.test(ts[0]) ? "YYYY" : "YY";
+  if (sep) return [`DD${sep}MM${sep}${yy}`, `MM${sep}DD${sep}${yy}`].filter(works);
+  if (/^\d{1,2}(?:st|nd|rd|th)?[ -][A-Za-z]{3,9},?[ -]\d{2,4}$/.test(ts[0])) return ["D MMM YYYY"].filter(works);
+  if (/^[A-Za-z]{3,9} \d{1,2},? \d{4}$/.test(ts[0])) return ["MMM D, YYYY"].filter(works);
+  if (/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(ts[0])) return ["YYYY/MM/DD"].filter(works);
+  return [];
 }
 
 /** Days from the day the report was made, for "overdue" and "next week". */

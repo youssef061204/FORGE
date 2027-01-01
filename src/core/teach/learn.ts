@@ -11,9 +11,9 @@ import { roundTo } from "../recipe/functions";
 import { printName } from "../recipe/expr";
 import type { FileShape, Recipe, Step } from "../recipe/schema";
 import { isRecord, type Json, type Row, type Table } from "../table";
-import { alongRows, cellKey, cellOf, clockGaps, numbersOf, clockFeatures, spelledDates, columnFeatures, derived, pairFeatures, feature, type Feature } from "./features";
+import { alongRows, datePatterns, cellKey, cellOf, clockGaps, numbersOf, clockFeatures, spelledDates, columnFeatures, derived, pairFeatures, feature, type Feature } from "./features";
 import { atomsFor, has, isCode, type Atom } from "./filters";
-import { disagreement, hintFrom, labelLimits, readAgainst, type Hint } from "./hint";
+import { DIFFERENT, disagreement, hintFrom, labelLimits, readAgainst, type Hint } from "./hint";
 import { agreeing, type Settled } from "./ask";
 import { choice, nameBonus } from "./formulas";
 import { rates, weight } from "./solve";
@@ -108,7 +108,7 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
     }
   };
 
-  const views = [...baseViews(inputs, schemas, tables), ...sideViews(inputs, want, schemas, tables), ...repeatViews(inputs, want, hint, schemas, tables)];
+  const views = [...withReadings(baseViews(inputs, schemas, tables), schemas, tables), ...sideViews(inputs, want, schemas, tables), ...repeatViews(inputs, want, hint, schemas, tables)];
   const cheapest = () => lessons.reduce((s, l) => Math.min(s, l.cost), Infinity);
   const explain = (view: View, quick: boolean, slice: number, only?: "rows") => {
     let stop = deadline;
@@ -204,7 +204,6 @@ function dressing(want: Report): Dress[] {
 
 /** Adds the report's own way of writing numbers, if the plain result is written differently. */
 function dressed(recipe: Recipe, dress: Dress[], schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>, want: Report, now?: string): Recipe {
-  if (!dress.length) return recipe;
   const run = (r: Recipe) => {
     try {
       const out = runPlan(compileRecipe(r, Object.fromEntries(r.inputs.map((i) => [i.slot, schemas[i.slot]])), { now }), tables, { now }).outputs[0];
@@ -215,6 +214,9 @@ function dressed(recipe: Recipe, dress: Dress[], schemas: Record<string, ReturnT
   };
   const wrong = (rows: Row[] | undefined, c: string) => !rows || JSON.stringify(rows.map((r) => String(r[c] ?? "")).sort()) !== JSON.stringify(want.values[want.columns.indexOf(c)].map((v) => String(v ?? "")).sort());
   const plain = run(recipe);
+  // The file says £1,200.50 and the report says 1200.5: take the number out.
+  const bare = want.columns.filter((c, j) => plain && !dress.some((d) => d.column === c) && want.keys[j].every((k) => k === "" || k.startsWith("#")) && want.values[j].every((v) => typeof v !== "string" || /^-?[\d.]*$/.test(v.trim())) && plain.some((r) => typeof r[c] === "string" && /[^\d.\s-]/.test(r[c] as string)));
+  if (bare.length) return dressed({ ...recipe, steps: [...recipe.steps, { op: "derive" as const, set: Object.fromEntries(bare.map((c) => [c, `num(${printName(c)})`])) }] }, dress, schemas, tables, want, now);
   const need = dress.filter((d) => wrong(plain, d.column));
   if (!need.length) return recipe;
   const next = { ...recipe, steps: [...recipe.steps, { op: "derive" as const, set: Object.fromEntries(need.map((d) => [d.column, d.expr])) }] };
@@ -313,6 +315,62 @@ function baseViews(inputs: TeachInput[], schemas: Record<string, ReturnType<type
   }
   for (const v of out.filter((x) => !x.steps.length).slice(0, 2)) pair({ ...v, cost: v.cost + 1 }, inputs.find((i) => i.slot === v.from)!, 1);
   return out;
+}
+
+/** The same tables with dates such as 31/03/2026 read, and log lines taken apart. */
+function withReadings(views: View[], schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View[] {
+  return views.flatMap((v) => {
+    const out = [v];
+    if (views.length > 12 && v.steps.length > 1) return out;
+    const from = v.from || undefined;
+    const dated = v.table.columns.flatMap((c) => { const p = datePatterns(v.table.rows.map((r) => r[c] ?? null)); return p.length ? [{ c, p }] : []; });
+    if (dated.length)
+      for (const k of [0, 1]) {
+        if (k && !dated.some((d) => d.p.length > 1)) break;
+        const name = (c: string) => `${c}_read`;
+        const w = build({ steps: [...v.steps, { op: "derive", from, set: Object.fromEntries(dated.map((d) => [name(d.c), `parse_date(${printName(d.c)}, '${d.p[k] ?? d.p[0]}')`])) }], from: "", cost: v.cost + 0.4 + k * 0.6, used: v.used }, schemas, tables);
+        if (w) out.push(w);
+      }
+    for (const c of v.table.columns) {
+      const t = lineTemplate(v.table.rows.map((r) => r[c] ?? null));
+      const w = t && build({ steps: [...v.steps, { op: "match", from, column: c, pattern: t }], from: "", cost: v.cost + 0.4, used: v.used }, schemas, tables);
+      if (w) out.unshift(w);
+    }
+    return out;
+  });
+}
+
+/** What the lines of a log have in common, as a pattern with a name for each part that changes. */
+export function lineTemplate(values: Json[]): string | undefined {
+  const ls = values.filter((v): v is string => typeof v === "string" && v.trim() !== "");
+  if (ls.length < 3) return undefined;
+  const split = ls.map((l) => l.trim().split(/\s+/));
+  const sizes = new Map<number, number>();
+  for (const s of split) sizes.set(s.length, (sizes.get(s.length) ?? 0) + 1);
+  const [size, times] = [...sizes].sort((a, b) => b[1] - a[1])[0];
+  if (size < 4 || times < ls.length * 0.6) return undefined;
+  const rows = split.filter((s) => s.length === size);
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const names = new Map<string, number>();
+  const named = (kind: string) => { const n = (names.get(kind) ?? 0) + 1; names.set(kind, n); return n === 1 ? kind : `${kind}_${n}`; };
+  let parts = 0;
+  const out = Array.from({ length: size }, (_, k) => {
+    const ts = rows.map((r) => r[k]);
+    if (new Set(ts).size === 1 && !/\d/.test(ts[0])) return escape(ts[0]);
+    // Brackets, colons, "ms" and "key=" are the same on every line, so they aren't part of the value.
+    let [a, b] = [0, 0];
+    const shortest = Math.min(...ts.map((t) => t.length));
+    while (a < shortest - 1 && ts.every((t) => t[a] === ts[0][a])) a++;
+    const head = /^(?:[^\p{L}\p{N}]*(?:\w+[=:])?[^\p{L}\p{N}]*)/u.exec(ts[0].slice(0, a))![0];
+    while (b < shortest - head.length - 1 && ts.every((t) => t.at(-1 - b) === ts[0].at(-1 - b))) b++;
+    const end = b ? ts[0].slice(-b) : "";
+    const tail = ts.every((t) => /^\d[\d.]*$/.test(t.slice(head.length, t.length - b))) && /^[^\d.]+$/.test(end) ? end : (/[^\p{L}\p{N}]+$/u.exec(end)?.[0] ?? "");
+    const inner = ts.map((t) => t.slice(head.length, t.length - tail.length));
+    parts++;
+    const [kind, body] = inner.every((t) => /^\d{4}-\d\d-\d\d$/.test(t)) ? ["date", "\\S+"] : inner.every((t) => /^\d\d:\d\d(:\d\d)?$/.test(t)) ? ["time", "\\S+"] : inner.every((t) => /^-?\d+(\.\d+)?$/.test(t)) ? ["number", "-?[0-9.]+"] : inner.every((t) => /^(debug|info|notice|warn|warning|error|fatal|critical)$/i.test(t)) ? ["level", "\\w+"] : ["part", tail ? "\\S+?" : "\\S+"];
+    return `${escape(head)}(?<${named(kind)}>${body})${escape(tail)}`;
+  });
+  return parts > 1 ? `^\\s*${out.join("\\s+")}\\s*$` : undefined;
 }
 
 /** Columns turned into rows: one row for each student and subject, or for each side of a game. */
@@ -440,7 +498,7 @@ function rowSteps(p: RowPlan, view: View, want: Report, format: Format): Step[] 
       put({ op: "join", from: "numbered", with: "group_places", on: p.best.by.map(bare), kind: "inner" });
     }
     put({ op: "sort", by: [p.best.sort] });
-    put({ op: "dedupe", by: p.best.by, keep: "first" });
+    put(p.best.n ? { op: "limit", n: p.best.n, by: p.best.by } : { op: "dedupe", by: p.best.by, keep: "first" });
     if (natural) back = [p.best.byGroup ? "group_order" : "original_order"];
   }
   return [...steps, ...finish(p, want, format, new Set(view.table.columns), back, steps.length === 0 && !view.steps.length ? view.from : undefined)];
@@ -553,7 +611,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
   for (const f of raw) {
     if (!f.column) continue;
     const e = f.expr;
-    aggs.push({ expr: `count_distinct(${e})`, fn: "count_distinct", of: f.column, cost: 2.2, run: (rows) => new Set(rows.map((i) => f.keys[i])).size });
+    aggs.push({ expr: `count_distinct(${e})`, fn: "count_distinct", of: f.column, cost: hint.text && !DIFFERENT.test(hint.text) ? 3.4 : 2.2, run: (rows) => new Set(rows.map((i) => f.keys[i])).size });
     if (f.keys.includes("")) aggs.push({ expr: `sum(if(is_empty(${e}), 0, 1))`, fn: "count", of: f.column, cost: 3, run: (rows) => rows.filter((i) => f.keys[i] !== "").length });
     if (f.nums) continue;
     if (f.days && !f.values.some((v) => typeof v === "string" && v.includes("/"))) {
@@ -686,7 +744,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         };
         for (const j of rest) for (const a of direct.get(j)!) addAgg(a, aggCost(a, want.columns[j]));
         // "How many of those are high priority": a figure the sentence ties to a value may match a plain count by luck.
-        const spoken = hint.values?.size && rest.length > 1 ? rest.filter((j) => !direct.get(j)!.some((a) => nameBonus(want.columns[j], a.of) < 0 || a.cost < 1.3)) : open;
+        const spoken = (hint.values?.size && rest.length > 1) || want.rows === 1 ? rest.filter((j) => !direct.get(j)!.some((a) => nameBonus(want.columns[j], a.of) < 0 || a.cost < 1.3)) : open;
         if (spoken.length) {
           // Totals of only some rows, one column at a time: "paid", "late".
           const still: number[] = [];

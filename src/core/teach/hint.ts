@@ -22,7 +22,7 @@ export function hintFrom(text: string): Hint {
   const from = /\b(at least|at most|or more|or less|or higher|or above|minimum|maximum|no more than|no less than|up to|from)\b/i.test(t);
   const places = /\b(one|two|three|\d) decimals?\b|\b(whole|nearest) (number|integer|whole)/i.exec(t);
   const window = /\b(from today|today (or|through|and|up|until)|next \d+ days|(coming|within) \d+ days|within the next|days from now)/i.test(t) ? "ahead" : /\b(last|past|previous) \d+ days\b/i.test(t) ? "behind" : /\b(overdue|expired|past (its|their|the|due)|before today|in the past|already due|late)\b/i.test(t) ? "past" : undefined;
-  const first = /\b((?:\w+[ -]){0,4}?)(first|descending|ascending|high to low|low to high|a to z|alphabetical\w*)\b/i.exec(t.replace(/\bfirst[ _-](name|day|date|week|time|order)\b/gi, " "));
+  const first = /\b((?:\w+[ -]){0,4}?)(first|descending|ascending|high to low|low to high|a to z|alphabetical\w*)\b/i.exec(t.replace(/\bfirst[ _-](name|day|date|week|time|order|zero|character|letter|digit|\d+)\b/gi, " "));
   const ordered = /\b(?:sort(?:ed)?|order(?:ed)?|ranked|arranged|in order)\s*(?:by|of)\s+((?:\w+ ?){1,4})/i.exec(t);
   const said = `${first?.[0] ?? ""} ${ordered?.[1] ?? ""}`;
   const order = !first && !ordered ? undefined : /\b(biggest|highest|largest|most|latest|newest|longest|greatest|top|best|descending|high to low|recent)\b/i.test(said) ? "down" : /\b(smallest|lowest|oldest|earliest|fewest|soonest|shortest|cheapest|least|ascending|low to high|a to z|alphabetical\w*)\b/i.test(said) ? "up" : "some";
@@ -94,7 +94,7 @@ export function readAgainst(hint: Hint, columns: { name: string; values: string[
     if (different.length > 12 || different.length > c.values.length * 0.8 + 1) continue;
     for (const v of different) {
       const w = plainWords(v).join(" ");
-      if (!w || /^\d+$/.test(w) || named.has(w) || !spoken.includes(` ${w} `)) continue;
+      if (!w || /^\d+$/.test(w) || named.has(w) || (!spoken.includes(` ${w} `) && !(w.length > 3 && spoken.includes(` ${w}s `)))) continue;
       if (w.length > 2 || new RegExp(`(?<![\\w])${v.replace(/[^\w ]/g, ".")}(?![\\w])`).test(hint.text)) values.add(w);
     }
   }
@@ -136,6 +136,7 @@ const IDEAS: [RegExp, RegExp, number][] = [
   [/\b(highest|largest|biggest|greatest|longest|most|top|best|latest|newest|recent|last|maximum|lowest|smallest|earliest|cheapest|oldest|first|fewest|least|minimum|shortest)\b/i, /\bdesc\b|"sort"|max\(|min\(|dedupe|limit/, 1.5],
   [/\b(different|distinct|unique|duplicates?|repeated|once)\b/i, /dedupe|count_distinct|summarize/, 1.5],
   [/\b(previous|before it|since the (one|last|reading)|change[sd]? (from|since)|day before|row before|month before|reading before)\b/i, /previous\(/, 1.5],
+  [/\b(better|best|higher|larger|worse|lower|smaller) of\b/i, /greatest\(|least\(|max\(|min\(/, 1.5],
   [/\b(running|cumulative|so far|balance after)\b/i, /running_total\(/, 2],
   [/\b(upper ?case|capitals?|upper)\b/i, /upper\(/, 2],
   [/\b(lower ?case|lower)\b/i, /lower\(/, 2],
@@ -146,6 +147,8 @@ const IDEAS: [RegExp, RegExp, number][] = [
   [/\b(how many|number of|count)\b/i, /count|sum\(if/, 1],
   [/\b(total|sum|summed|add up|altogether)\b/i, /sum\(/, 1],
 ];
+
+export const DIFFERENT = /\b(different|distinct|unique|separate|how many (?!rows|times)|each one once)\b/i;
 
 /** How much a recipe disagrees with the sentence: 0 when everything in it was asked for. */
 export function disagreement(recipe: Recipe, hint: Hint): number {
@@ -160,6 +163,7 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
   }
   const exprs = steps.flatMap((s) => (s.op === "filter" ? [s.where] : s.op === "derive" || s.op === "summarize" ? Object.values(s.set) : s.op === "limit" ? [String(s.n)] : []));
   const signs = exprs.join(" ; ");
+  if (/count_distinct/.test(signs) && !DIFFERENT.test(hint.text)) d += 1.5;
   const used = new Set<number>();
   const spokenFor = exprs.join(" ").toLowerCase();
   for (const v of hint.values ?? []) {

@@ -69,7 +69,8 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
     const different = [...new Set(vs.map(cellKey))];
     const numeric = vs.length > 0 && vs.every((v) => cellKey(v).startsWith("#"));
     const like = (x: number) => (typeof vs[0] === "number" ? x : String(x));
-    if (looked.has(c) && different.length < rows.length) pools.set(c, [...new Map(vs.map((v) => [cellKey(v), v])).values()]);
+    if (!vs.length) pools.set(c, []);
+    else if (looked.has(c) && different.length < rows.length) pools.set(c, [...new Map(vs.map((v) => [cellKey(v), v])).values()]);
     else if (numeric) {
       const xs = vs.map((v) => Number(cellKey(v).slice(1)));
       const whole = xs.every(Number.isInteger);

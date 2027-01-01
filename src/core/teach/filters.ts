@@ -132,7 +132,7 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
     f.keys.forEach((k, i) => first.has(k) || first.set(k, i));
     const few = keyCount.size <= 40;
     const unique = keyCount.size > n * 0.9 && n > 5 ? 2.5 : 0;
-    const word = (k: string) => (hint.words.has(k.toLowerCase()) || hint.values?.has(`${f.column}=${k.toLowerCase()}`) ? -1.2 : hint.text && Number.isNaN(Number(k.replace("#", ""))) ? 0.8 : 0);
+    const word = (k: string) => (hint.words.has(k.toLowerCase()) || (k.length > 3 && hint.values?.has(k.toLowerCase())) || hint.values?.has(`${f.column}=${k.toLowerCase()}`) ? -1.2 : hint.text && Number.isNaN(Number(k.replace("#", ""))) ? 0.8 : 0);
     const barred = (k: string) => !!hint.not?.has(k.toLowerCase());
     if (few && keyCount.size > 1)
       for (const [k, i] of first) {

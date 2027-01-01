@@ -250,6 +250,8 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       }
     if (found.length && Math.min(...found.map((f) => f.cost)) < 6) return;
     across();
+    tiered();
+    floored(pairs);
     stepped(pairs);
     solved();
     if (found.length && Math.min(...found.map((f) => f.cost)) < 7.5) return;
@@ -279,7 +281,15 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     /** The sum, average, best or worst of several columns side by side. */
     function across() {
       const cols = features.filter((f) => f.nums && f.column && !/^zq\d/.test(f.column) && rows.every((r) => f.nums![r] !== null));
-      if (cols.length < 3 || holes) return;
+      if (holes) return;
+      for (let a = 0; a < Math.min(cols.length, 10); a++)
+        for (let b = a + 1; b < Math.min(cols.length, 10); b++) {
+          const [x, y] = [cols[a], cols[b]];
+          const cost = x.cost + y.cost + 1.4;
+          check({ expr: `greatest(num(${x.expr}), num(${y.expr}))`, v: Float64Array.from(rows, (r) => Math.max(x.nums![r]!, y.nums![r]!)), cost, simple: true });
+          check({ expr: `least(num(${x.expr}), num(${y.expr}))`, v: Float64Array.from(rows, (r) => Math.min(x.nums![r]!, y.nums![r]!)), cost, simple: true });
+        }
+      if (cols.length < 3) return;
       for (let a = 0; a < cols.length; a++)
         for (let b = a + 2; b < Math.min(cols.length, a + 12); b++) {
           const set = cols.slice(a, b + 1);
@@ -291,6 +301,35 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
           check({ expr: `(${plus}) / ${set.length}`, v: v.map((x) => x / set.length), cost: cost + 0.2, simple: false });
           check({ expr: `greatest(${list})`, v: Float64Array.from(rows, (r) => Math.max(...set.map((f) => f.nums![r]!))), cost: cost + 0.3, simple: true });
           check({ expr: `least(${list})`, v: Float64Array.from(rows, (r) => Math.min(...set.map((f) => f.nums![r]!))), cost: cost + 0.3, simple: true });
+        }
+    }
+    /** "The first 200 cost 0.20, everything above that 0.32": one rate up to a limit, another past it. */
+    function tiered() {
+      if (!spread || holes || k < 4) return;
+      const ones = new Float64Array(k).fill(1);
+      for (const e of top.filter((t) => !/days_|minutes_/.test(t.expr)).slice(0, 8))
+        for (const b of hint.numbers) {
+          const [low, high] = [e.v.map((x) => Math.min(x, b)), e.v.map((x) => Math.max(0, x - b))];
+          if (b <= 0 || !high.some((x) => x > 0) || !high.some((x) => x === 0)) continue;
+          for (const fixed of [false, true]) {
+            if (k < (fixed ? 5 : 4)) continue;
+            const cs = rates(fixed ? [low, high, ones] : [low, high], yv, half);
+            if (!cs || cs.some((c) => weight(c) > 4) || cs[0] === cs[1]) continue;
+            const part = (x: string, c: number) => (c === 1 ? x : `${x} * ${c}`);
+            const items = [cs[0] && part(`least(num(${e.expr}), ${b})`, cs[0]), cs[1] && part(`greatest(num(${e.expr}) - ${b}, 0)`, cs[1]), fixed && cs[2] && String(cs[2])].filter(Boolean);
+            check({ expr: items.join(" + "), v: Float64Array.from(low, (x, i) => cs[0] * x + cs[1] * high[i] + (fixed ? cs[2] : 0)), cost: e.cost + 3 + cs.reduce((s, c) => s + (c === 0 || hint.numbers.has(c) ? 0.2 : 0.5 * weight(c)), 0), simple: false });
+          }
+        }
+    }
+    /** Whole months, whole boxes: divided and rounded down or up. */
+    function floored(pairs: Num[]) {
+      if (D !== 0 || !spread) return;
+      for (const e of [...top, ...pairs.slice(0, 60)])
+        for (const n of new Set([...[...hint.numbers].filter((h) => h > 1), 7, 30, 365, 12, 60, 365.25, 10, 100])) {
+          const v = e.v.map((x) => x / n);
+          const cost = e.cost + 1.6 + (hint.numbers.has(n) ? 0 : 1.2);
+          if (v.every((x, i) => Math.floor(x + 1e-9) === yv[i])) push(`floor(${wrap(e)} / ${n})`, cost);
+          else if (v.every((x, i) => Math.ceil(x - 1e-9) === yv[i])) push(`ceil(${wrap(e)} / ${n})`, cost + 0.3);
         }
     }
     /** "Five or more get 10% off", "delivery is free over 50": the same sum, changed for some of the rows. */
@@ -339,7 +378,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       const offer = (set: Num[], fixed: boolean) => {
         if (k < set.length + (fixed ? 1 : 0) + 2) return;
         const cs = rates([...set.map((s) => s.v), ...(fixed ? [ones] : [])], yv, half);
-        if (!cs || cs.some((c) => c === 0) || cs.some((c) => weight(c) > 5)) return;
+        if (!cs || cs.some((c) => c === 0) || cs.some((c) => weight(c) > (hint.numbers.has(Math.abs(c)) ? 6 : set.some((s) => /days_|minutes_/.test(s.expr)) ? 2 : 3))) return;
         const parts = cs.map((c, i) => (i < set.length ? (Math.abs(c) === 1 ? wrap(set[i]) : `${wrap(set[i])} * ${Math.abs(c)}`) : String(Math.abs(c))));
         const expr = parts.reduce((s, p, i) => (i === 0 ? (cs[0] < 0 ? `0 - ${p}` : p) : `${s} ${cs[i] < 0 ? "-" : "+"} ${p}`), "");
         const v = Float64Array.from({ length: k }, (_, i) => cs.reduce((s, c, j) => s + c * (j < set.length ? set[j].v[i] : 1), 0));
@@ -357,10 +396,21 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       for (const f of features) {
         if (!f.column || f.nums || f.days) continue;
         const kinds = [...new Set(rows.map((r) => f.keys[r]))];
-        if (kinds.length < 2 || kinds.length > 6 || kinds.includes("") || k < kinds.length * 2) continue;
+        if (kinds.length < 2 || kinds.length > 6 || kinds.includes("") || k < kinds.length) continue;
         for (const by of [undefined, ...cols.slice(0, 6)]) {
-          const cs = rates(kinds.map((q) => Float64Array.from(rows, (r, i) => (f.keys[r] === q ? (by ? by.v[i] : 1) : 0))), yv, half);
-          if (!cs || cs.some((c) => weight(c) > 5) || new Set(cs).size < 2) continue;
+          const split = kinds.map((q) => Float64Array.from(rows, (r, i) => (f.keys[r] === q ? (by ? by.v[i] : 1) : 0)));
+          const cs = rates(split, yv, half);
+          // One row for each kind proves nothing, unless the sentence gives those very rates.
+          const told = cs?.every((c) => hint.numbers.has(c));
+          if (!told && k < kinds.length * 2) continue;
+          if (!cs || cs.some((c) => weight(c) > 5) || new Set(cs).size < 2) {
+            // The same with a fixed part on top: a standing charge.
+            const plus = by && k >= kinds.length * 2 + 1 ? rates([...split, ones], yv, half) : undefined;
+            if (!plus || plus.some((c) => weight(c) > 4) || plus.at(-1) === 0) continue;
+            const fixed = plus.at(-1)!;
+            check({ expr: `${wrap(by!)} * ${choice(f, kinds, plus.slice(0, -1))} ${fixed < 0 ? "-" : "+"} ${Math.abs(fixed)}`, v: Float64Array.from(rows, (r, i) => plus[kinds.indexOf(f.keys[r])] * by!.v[i] + fixed), cost: 3 + f.cost + by!.cost + plus.reduce((s, c) => s + said(c), 0), simple: false });
+            continue;
+          }
           const pick = choice(f, kinds, cs);
           check({ expr: by ? `${wrap(by)} * ${pick}` : pick, v: Float64Array.from(rows, (r, i) => cs[kinds.indexOf(f.keys[r])] * (by ? by.v[i] : 1)), cost: 2.4 + f.cost + (by?.cost ?? 0.6) + cs.reduce((s, c) => s + said(c), 0), simple: false });
         }
@@ -408,7 +458,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     let budget = 20000;
     const best: { parts: string[]; cost: number }[] = [];
     const walk = (at: number[], acc: string[], cost: number, used: number) => {
-      if (--budget < 0 || acc.length > 7 || (best.length && cost > best[0].cost + 1.5)) return;
+      if (--budget < 0 || acc.length > 13 || (best.length && cost > best[0].cost + 1.5)) return;
       if (at.every((p, i) => p === want[i].length)) {
         if (used && acc.length > 1) best.push({ parts: acc, cost });
         best.sort((a, b) => a.cost - b.cost);

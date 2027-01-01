@@ -15,7 +15,7 @@ export type Report = { columns: string[]; values: Json[][]; keys: string[][]; ro
 export type RowPlan = {
   where?: string;
   /** keep the first row for each value of `by` once sorted by `sort` */
-  best?: { by: string[]; sort: string; byGroup?: boolean };
+  best?: { by: string[]; sort: string; byGroup?: boolean; /** this many of each, rather than one */ n?: number };
   sort?: string[];
   distinct?: boolean;
   limit?: number;
@@ -176,7 +176,7 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
         columns.push({ name: report.columns[j], options });
       }
       if (!ok) continue;
-      const grouped = t.firsts && rows.every((r, i) => i === 0 || t.firsts![r] > t.firsts![rows[i - 1]]);
+      const grouped = t.firsts?.length && rows.every((r, i) => i === 0 || t.firsts![r] > t.firsts![rows[i - 1]]);
       const orders: ({ sort?: string[]; cost: number } | undefined)[] = t.sort ? [{ sort: t.sort, cost: 0 }] : orderOf(rows, features, report, kept, o.grouped === true, o.hint.order !== undefined, o.hint.ties);
       let order = orders[0];
       // Groups listed in the order they first appear.
@@ -291,7 +291,7 @@ function topRows(a: Alignment, report: Report, features: Feature[], n: number, h
 
 /** "The latest order of each customer": one row per group, chosen by a sort. */
 function bestRows(a: Alignment, features: Feature[], n: number, filterFeatures: Feature[], hint: Hint) {
-  const out: { bits: Uint8Array; best: { by: string[]; sort: string; byGroup?: boolean }; firsts: number[]; where?: Atom; distinct: boolean; cost: number }[] = [];
+  const out: { bits: Uint8Array; best: { by: string[]; sort: string; byGroup?: boolean; n?: number }; firsts: number[]; where?: Atom; distinct: boolean; cost: number }[] = [];
   const plain = features.filter((f) => f.column).slice(0, 20);
   const groups: Feature[][] = [...plain.map((f) => [f]), ...plain.slice(0, 7).flatMap((f, i) => plain.slice(i + 1, 7).map((g) => [f, g]))];
   const loose: Target = { n, classOf: a.classOf, need: a.need, distinct: false };
@@ -334,6 +334,32 @@ function bestRows(a: Alignment, features: Feature[], n: number, filterFeatures: 
       }
     }
   }
+  // "The two biggest orders of each customer."
+  if (a.reportClass.length > 2)
+    for (const g of groups.slice(0, 12)) {
+      const ids = new Map<string, number[]>();
+      for (let i = 0; i < n; i++) ids.set(g.map((f) => f.keys[i]).join("\u0001"), [...(ids.get(g.map((f) => f.keys[i]).join("\u0001")) ?? []), i]);
+      for (const most of [2, 3, 5, 10]) {
+        if (ids.size < 2 || [...ids.values()].reduce((s, r) => s + Math.min(most, r.length), 0) !== a.reportClass.length || ![...ids.values()].some((r) => r.length > most)) continue;
+        for (const s of plain) {
+          if (g.includes(s) || (!s.nums && !s.days)) continue;
+          const v = s.nums ?? s.days!;
+          for (const desc of [true, false]) {
+            const bits = new Uint8Array(n);
+            const count = a.need.map(() => 0);
+            let fine = true;
+            for (const rows of ids.values())
+              for (const i of [...rows].sort((x, y) => (desc ? 1 : -1) * ((v[y] ?? -Infinity) - (v[x] ?? -Infinity)) || x - y).slice(0, most)) {
+                if (a.classOf[i] < 0) fine = false;
+                else count[a.classOf[i]]++;
+                bits[i] = 1;
+              }
+            if (!fine || count.some((c, i) => c !== a.need[i])) continue;
+            out.push({ bits, firsts: [], best: { by: g.map((f) => f.expr), sort: `${s.nums ? `num(${s.expr})` : s.expr}${desc ? " desc" : ""}`, n: most }, distinct: false, cost: (hint.numbers.has(most) ? 3 : 4.5) + g.length * 0.8 + (desc ? 0 : 0.4) });
+          }
+        }
+      }
+    }
   return out.sort((x, y) => x.cost - y.cost).slice(0, 6);
 }
 

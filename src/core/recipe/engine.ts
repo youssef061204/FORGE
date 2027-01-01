@@ -1052,6 +1052,25 @@ function compileStepBody(step: Step, index: number, ctxBase: Omit<Ctx, "columns"
     case "limit": {
       const { n } = step;
       const offset = step.offset ?? 0;
+      if (step.by?.length) {
+        const fns = step.by.map((b, i) => compileScalar(parse(b, { ...ctx, where: `${where}.by[${i}]` }), { ...ctx, where: `${where}.by[${i}]` }, b).fn);
+        return {
+          columns,
+          run: (t, _, meter) => {
+            meter.add(t.rows.length * fns.length, index);
+            const places = new Map<string, number>();
+            const keep = guard(index, () =>
+              t.rows.flatMap((r, i) => {
+                const k = keyOf(fns.map((f) => f(r)));
+                const at = places.get(k) ?? 0;
+                places.set(k, at + 1);
+                return at >= offset && at < offset + n ? [i] : [];
+              }),
+            );
+            return { columns: t.columns, rows: keep.map((i) => t.rows[i]), lin: t.lin && keep.map((i) => t.lin![i]) };
+          },
+        };
+      }
       return {
         columns,
         run: (t, _, meter) => {

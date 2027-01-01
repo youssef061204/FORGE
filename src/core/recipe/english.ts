@@ -134,6 +134,7 @@ export function englishStep(step: Step, known: Set<string> = new Set()): string 
       return `${step.keep === "all" ? "Look for" : "Keep rows where"} ${q(step.column)} matches the pattern ${step.pattern}${step.keep === "all" ? "" : ", and pull out the matched parts"}.`;
     }
     case "limit":
+      if (step.by?.length) return `Keep the first ${step.n} rows of each ${list(step.by.map((b) => safeExpr(b)))}.`;
       return step.offset ? `Skip ${step.offset} rows, then keep the next ${step.n}.` : `Keep the first ${step.n} rows.`;
     case "union":
       return `Add the rows of ${step.with} underneath.`;

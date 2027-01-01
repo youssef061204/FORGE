@@ -84,6 +84,22 @@ export function roundTo(x: number, digits: number): number {
   return (Math.sign(x) * Math.round(scaled)) / f;
 }
 
+/** A date written day first, month first or with the month's name, as YYYY-MM-DD. */
+export function readDate(v: string | null, pattern: string): string | null {
+  const t = v?.trim();
+  if (!t) return null;
+  const order = [...pattern.matchAll(/D+|M+|Y+/g)].map((m) => m[0][0]);
+  if ([...order].sort().join("") !== "DMY") throw new ValueError("parse_date() needs a pattern such as DD/MM/YYYY");
+  const parts = t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const at = (k: string) => parts[order.indexOf(k)] ?? "";
+  const named = MONTH_NAMES.findIndex((m) => at("M").length > 2 && m.toLowerCase().startsWith(at("M").toLowerCase().slice(0, 3))) + 1;
+  const [y, m, d] = [Number(at("Y")), named || Number(at("M")), Number(at("D").replace(/(st|nd|rd|th)$/i, ""))];
+  const year = at("Y").length === 2 ? 2000 + y : y;
+  const day = new Date(Date.UTC(year, m - 1, d));
+  if (parts.length < 3 || Number.isNaN(day.getTime()) || day.getUTCDate() !== d || day.getUTCMonth() !== m - 1) throw new ValueError(`"${t.slice(0, 40)}" is not a date written as ${pattern}`);
+  return day.toISOString().slice(0, 10);
+}
+
 /** Totals down the page, kept free of binary noise: 0.1 + 0.2 - 0.3 is 0. */
 export function runningTotals(values: Json[]): number[] {
   const ns = values.map((v) => toNumber(v) ?? 0);
@@ -418,6 +434,14 @@ export const SCALARS: Record<string, ScalarFn> = {
   month: dayFn("number", (a) => `the month of ${a}`, (d) => part(d, 1)),
   day: dayFn("number", (a) => `the day of the month of ${a}`, (d) => part(d, 2)),
   month_key: dayFn("text", (a) => `the year and month of ${a}`, (d) => dayText(d).slice(0, 7)),
+  parse_date: {
+    kind: "scalar",
+    min: 2,
+    max: 2,
+    type: "text",
+    english: ([a, p]) => `${a} read as ${p}`,
+    run: ([v, p]) => readDate(txt(v), txt(p) ?? ""),
+  },
   format_date: {
     kind: "scalar",
     min: 2,

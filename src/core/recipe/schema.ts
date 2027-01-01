@@ -55,6 +55,8 @@ export const stepSchema = z.discriminatedUnion("op", [
       op: z.literal("limit"),
       n: z.number().int().min(0).max(1_000_000),
       offset: z.number().int().min(0).max(1_000_000).optional(),
+      /** count separately for each value of these columns: the top two of every team */
+      by: z.array(exprText).min(1).max(8).optional(),
       ...base,
     })
     .strict(),
