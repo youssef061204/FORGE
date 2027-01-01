@@ -291,6 +291,15 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
       const first = columns.map(() => 0);
       for (order of orders.slice(0, tries.indexOf(t) < 12 ? (o.hint.ties ? 30 : o.hint.order ? 9 : 5) : 1)) make(first);
       order = orders[0];
+      if (!t.limit && !t.best && /\b(still|left|spare|spaces?|owe\w*|owing|missing|short|outstanding|remaining|available|unpaid|drop\w*|fell|worse|better|more|less|late|behind)\b/i.test(o.hint.text))
+        columns.forEach((c, j) => {
+          const m = /^([\w`. ]+?) - ([\w`. ]+)$/.exec(c.options[0].expr);
+          if (!m || !report.keys[j].every((k) => k.startsWith("#") && Number(k.slice(1)) > 0) || t.where?.expr.includes(m[1])) return;
+          make(first);
+          const p = plans.at(-1)!;
+          const more = `num(${m[1]}) > num(${m[2]})`;
+          plans[plans.length - 1] = { ...p, where: p.where ? `${p.where} and ${more}` : more, cost: p.cost + 0.5 };
+        });
       columns.forEach((c, j) => c.options.slice(1, report.keys[j][0]?.startsWith("#") ? 3 : 8).forEach((_, k) => make(first.map((x, i) => (i === j ? k + 1 : x)))));
     }
   }
@@ -394,16 +403,20 @@ function topRows(a: Alignment, report: Report, features: Feature[], n: number, h
   if (m < 1 || m >= n) return out;
   // Groups level on the count, in the order of their names.
   const name = grouped ? features.find((f) => f.column && !f.nums && new Set(f.keys).size === n) : undefined;
-  for (const f of features) {
-    if (!f.column || (!f.nums && !f.days)) continue;
+  const plain = features.filter((f) => f.column && (f.nums || f.days));
+  const big = /\b(most|top|biggest|highest|largest|longest|latest|newest|best|dearest|heaviest|busiest|slowest|greatest|recent)\b/i.test(hint.text);
+  const little = /\b(least|lowest|smallest|fewest|shortest|earliest|oldest|cheapest|fastest|quickest|worst|bottom)\b/i.test(hint.text);
+  /** "Used the most", with a column of what was used: that is what they are ranked by. */
+  const shown = (f: Feature) => !!f.nums && report.columns.some((_, j) => a.reportClass.every((c, i) => { const r = a.classOf.indexOf(c); return r >= 0 && f.keys[r] === report.keys[j][i]; }));
+  for (const f of [...plain, ...(hint.numbers.has(m) && !grouped ? pairFeatures(plain).filter((x) => x.nums) : [])]) {
     const v = f.nums ?? f.days!;
     for (const desc of [true, false]) {
       const order = [...v.keys()].filter((i) => v[i] !== null).sort((x, y) => (desc ? v[y]! - v[x]! : v[x]! - v[y]!) || x - y).slice(0, m);
       if (order.length < m || !order.every((i, k) => a.classOf[i] === a.reportClass[k])) continue;
       const bits = new Uint8Array(n);
       order.forEach((i) => (bits[i] = 1));
-      const e = f.nums ? `num(${f.expr})` : f.expr;
-      const cost = (hint.numbers.has(m) ? 1.4 : 2.8 + ([1, 3, 5, 10, 20, 25, 50, 100].includes(m) ? 0 : 1.6)) + (desc ? 0 : 0.5) + (f.cost - 1);
+      const e = f.nums && f.column ? `num(${f.expr})` : f.expr;
+      const cost = (shown(f) ? -0.8 : 0) + (big !== little && desc !== big ? 1.5 : 0) + (f.column ? 0 : 0.6) + (hint.numbers.has(m) ? 1.4 : 2.8 + ([1, 3, 5, 10, 20, 25, 50, 100].includes(m) ? 0 : 1.6)) + (desc ? 0 : 0.5) + (f.cost - 1);
       out.push({ bits, distinct: false, limit: m, sort: [desc ? `${e} desc` : e], cost });
     }
     if (name && name !== f) {

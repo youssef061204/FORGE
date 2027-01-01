@@ -6,7 +6,7 @@ import { printName, quoteText } from "../recipe/expr";
 import type { Json } from "../table";
 import { cellKey, clockGaps, numbersOf, daysOf, feature, type Feature } from "./features";
 import { atomsFor, learnFilter, upward } from "./filters";
-import { rates, weight } from "./solve";
+import { rates, spoken, weight } from "./solve";
 import { saidBands, unitsIn, type Hint } from "./hint";
 
 export type Formula = { expr: string; cost: number; /** set when a whole column is copied */ column?: string };
@@ -183,11 +183,12 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       for (let i = 0; i < k; i++) if (!(Math.abs(yv[i] - raw * e.v[i]) <= (D === 0 ? 1 : half) + Math.abs(e.v[i]) * slack * (D === 0 ? 2 : 1) + 1e-9)) return;
       for (const c of constants(raw, slack)) {
         if (c === 1 || c === 0) continue;
+        const odd = D === 0 && Math.abs(c - 1) < 0.1 && !spoken(c, hint.numbers) ? 5 : 0;
         const v = e.v.map((x) => x * c);
         const inv = nice(1 / c);
         const useInverse = inv !== undefined && Number.isInteger(inv) && Math.abs(inv) > 1;
         const before = found.length;
-        check({ expr: useInverse ? `${e.simple ? e.expr : `(${e.expr})`} / ${inv}` : `${e.simple ? e.expr : `(${e.expr})`} * ${c}`, v: useInverse ? e.v.map((x) => x / inv!) : v, cost: e.cost + 1 + constCost(useInverse ? inv! : c), simple: false });
+        check({ expr: useInverse ? `${e.simple ? e.expr : `(${e.expr})`} / ${inv}` : `${e.simple ? e.expr : `(${e.expr})`} * ${c}`, v: useInverse ? e.v.map((x) => x / inv!) : v, cost: e.cost + 1 + odd + constCost(useInverse ? inv! : c), simple: false });
         if (found.length > before) return;
       }
     };

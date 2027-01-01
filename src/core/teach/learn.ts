@@ -22,7 +22,7 @@ import { explainRows, UNSURE, type Report, type RowPlan } from "./rows";
 
 export type TeachInput = { slot: string; format: Format; table: Table };
 export type TeachReport = { name: string; format: Format; text: string; /** the cells, when answers have been added since the file was written */ table?: Table };
-export type Lesson = { recipe: Recipe; cost: number; anyOrder: boolean };
+export type Lesson = { recipe: Recipe; cost: number; anyOrder: boolean; /** how the files were put together first */ view?: string };
 export type TeachResult = { lessons: Lesson[]; tried: number; ms: number };
 
 type View = { steps: Step[]; from: string; table: Table; cost: number; used: Set<string> };
@@ -71,7 +71,7 @@ export function learn(inputs: TeachInput[], report: TeachReport, options: LearnO
   if (readReport(report, true).table.columns.some((c) => /\d/.test(c))) for (const l of second.lessons) l.cost += 5;
   return { lessons: [...first.lessons, ...second.lessons].sort((a, b) => a.cost - b.cost).slice(0, options.keep ?? 12), tried: first.tried + second.tried, ms: first.ms + second.ms };
 }
-export type LearnOptions = { /** a cell of the report to leave out of account, by row and column */ unsure?: { row: number; column: string }; hint?: string; budgetMs?: number; keep?: number; now?: string; settled?: Settled[]; /** the example before any answers, which must still come out right */ original?: { inputs: TeachInput[]; report: TeachReport } };
+export type LearnOptions = { /** only these ways of putting the files together */ views?: Set<string>; /** conditions to try before any others */ wheres?: Set<string>; /** a cell of the report to leave out of account, by row and column */ unsure?: { row: number; column: string }; hint?: string; budgetMs?: number; keep?: number; now?: string; settled?: Settled[]; /** the example before any answers, which must still come out right */ original?: { inputs: TeachInput[]; report: TeachReport } };
 
 function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOptions, asRow: boolean): TeachResult {
   const started = Date.now();
@@ -109,10 +109,11 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
   const schemas = Object.fromEntries((options.original?.inputs ?? inputs).map((i) => [i.slot, schemaOf(profileTable(i.table))]));
   const seen = new Set<string>();
 
-  const offer = (view: View, steps: Step[], cost: number, anyOrder: boolean) => {
+  const offer = (view: View, steps: Step[], cost: number, anyOrder: boolean, plain = false): void => {
+    const asked = plain ? trim([...view.steps, ...steps]) : rounded(trim([...view.steps, ...steps]), hint);
     const recipe: Recipe = {
       inputs: inputs.filter((i) => view.used.has(i.slot)).map((i) => ({ slot: i.slot, format: i.format })),
-      steps: [...rounded(trim([...view.steps, ...steps]), hint), ...(places.length ? [{ op: "derive" as const, set: Object.fromEntries(places.map((c) => [c, "row_number()"])) }] : []), ...ending],
+      steps: [...asked, ...(places.length ? [{ op: "derive" as const, set: Object.fromEntries(places.map((c) => [c, "row_number()"])) }] : []), ...ending],
       outputs: [{ kind: "file", name: report.name, format: report.format, columns: shape.table.columns, ...(shape.shape ? { shape: shape.shape } : {}) }],
     };
     // The total was added up from the exact figures, so they are rounded after it.
@@ -126,22 +127,24 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
     seen.add(key);
     tried++;
     if (holds(recipe, anyOrder)) {
-      const lesson: Lesson = { recipe: dressed(recipe, dress, schemas, before?.tables ?? tables, before?.want ?? full, now), cost: cost + view.cost + disagreement(recipe, hint), anyOrder };
+      const lesson: Lesson = { recipe: dressed(recipe, dress, schemas, before?.tables ?? tables, before?.want ?? full, now), cost: cost + view.cost + disagreement(recipe, hint), anyOrder, view: viewKey(view) };
       if (!options.settled?.length || agreeing([lesson], options.settled, schemas, now).length) lessons.push(lesson);
-    }
+    } else if (!plain && hint.digits !== undefined) offer(view, steps, cost + 0.2, anyOrder, true);
   };
 
   const views = [...withReadings(baseViews(inputs, schemas, tables), hint.text, schemas, tables), ...sideViews(inputs, want, schemas, tables), ...repeatViews(inputs, want, hint, schemas, tables), ...listViews(inputs, want, schemas, tables), ...rankedViews(inputs, want, hint.text, schemas, tables)];
+  if (options.views) views.splice(0, views.length, ...views.filter((v) => options.views!.has(viewKey(v))));
   const cheapest = () => lessons.reduce((s, l) => Math.min(s, l.cost), Infinity);
   const readings = new Map<View, { raw: Feature[]; all: Feature[] }>();
   const explain = (view: View, quick: boolean, slice: number, only?: "rows") => {
     let stop = deadline;
+    if (options.views) slice = Math.max(slice, budget / 2);
     if (!want.rows || !want.columns.length || !view.table.rows.length) return;
     let read = readings.get(view);
     if (!read) {
       const raw = [...columnFeatures(view.table)];
       raw.push(...clockFeatures(raw, now));
-      readings.set(view, (read = { raw, all: [...raw, ...derived(raw), ...(want.rows >= view.table.rows.length - 1 && want.rows > 1 ? alongRows(raw) : []), ...spelledDates(raw, spelled), ...bands(want, raw), ...saidGroups(want, raw, hint.text), ...pairedNames(want, raw), ...dressedNames(want, [...raw, ...derived(raw)])] }));
+      readings.set(view, (read = { raw, all: [...raw, ...derived(raw), ...(want.rows >= view.table.rows.length - 1 && want.rows > 1 ? alongRows(raw) : []), ...spelledDates(raw, spelled), ...bands(want, raw), ...saidGroups(want, raw, hint.text), ...pairedNames(want, raw), ...filledNames(want, raw), ...dressedNames(want, [...raw, ...derived(raw)])] }));
     }
     const { raw, all } = read;
     const n = view.table.rows.length;
@@ -149,7 +152,7 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
       for (const p of explainRows(want, all, n, { hint, best: true, deadline: stop, quick, filterFeatures: [...raw, ...all.filter((f) => !f.column && f.cost < 3.4 && !/previous\(|running_total\(/.test(f.expr)).slice(0, 90), ...pairFeatures(raw)] })) offer(view, rowSteps(p, view, want, report.format), p.cost, !!p.anyOrder);
     };
     const asGroups = () => {
-      for (const g of explainGroups(want, view, raw, all, hint, stop, cheapest() - view.cost, quick)) offer(view, g.steps(report.format), g.cost, g.anyOrder);
+      for (const g of explainGroups(want, view, raw, all, hint, stop, cheapest() - view.cost, quick, options.wheres)) offer(view, g.steps(report.format), g.cost, g.anyOrder);
     };
     // A few lines from thousands of rows are totals; once those fit, single rows aren't worth the time.
     const long = n > 1500 && want.rows * 20 < n;
@@ -210,6 +213,20 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
   }
   lessons.sort((a, b) => a.cost - b.cost);
   return { lessons: lessons.slice(0, options.keep ?? 12), tried, ms: Date.now() - started };
+}
+
+/** "No diet given means standard": the blanks of a column under a name of their own. */
+function filledNames(want: Report, raw: Feature[]): Feature[] {
+  const out: Feature[] = [];
+  for (const f of raw) {
+    if (!f.column || f.nums || f.days || !f.keys.includes("")) continue;
+    const has = new Set(f.keys);
+    want.values.forEach((values, j) => {
+      const extra = [...new Set(values.filter((v, i) => typeof v === "string" && v !== "" && !has.has(want.keys[j][i])))] as string[];
+      if (extra.length === 1 && values.some((_, i) => want.keys[j][i] !== "" && has.has(want.keys[j][i]))) out.push(feature(`if(is_empty(${f.expr}), ${quoteText(extra[0])}, ${f.expr})`, f.values.map((v, i) => (f.keys[i] === "" ? extra[0] : v)), 1.4));
+    });
+  }
+  return out;
 }
 
 /** "1920s", "Room 3", "Week 12": a value from the file with the same words round it every time. */
@@ -422,6 +439,8 @@ export function reproduces(recipe: Recipe, schemas: Record<string, ReturnType<ty
     return false;
   }
 }
+
+const viewKey = (v: Omit<View, "table">) => JSON.stringify([v.from, v.steps]);
 
 function build(view: Omit<View, "table">, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View | undefined {
   try {
@@ -769,7 +788,7 @@ type GroupPlan = { steps: (format: Format) => Step[]; cost: number; anyOrder: bo
 type Agg = { expr: string; fn: string; of: string; cost: number; run: (rows: number[]) => Json };
 
 /** Explains a report with one row per group, such as totals by month. */
-function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[], hint: Hint, deadline: number, best: number, quick = false): GroupPlan[] {
+function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[], hint: Hint, deadline: number, best: number, quick = false, wheres?: Set<string>): GroupPlan[] {
   const n = view.table.rows.length;
   const out: GroupPlan[] = [];
   const sets = new Map<Feature, Set<string>>();
@@ -934,6 +953,16 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
       const keys = f.nums!.map((x) => (x === null ? "" : (op === ">=" ? x >= t : x > t) ? "1" : "0"));
       if (new Set(keys).size === 2 && !keys.includes("")) kinds.push({ keys, cost: 1.8, show: (ks, cs) => `if(num(${f.expr}) ${op} ${t}, ${cs[ks.indexOf("1")]}, ${cs[ks.indexOf("0")]})` });
     }
+  // "Tuesdays at half price", "double at weekends".
+  for (const f of raw.filter((x) => x.days && x.column).slice(0, 3)) {
+    const at = (d: number) => ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][(((d + 3) % 7) + 7) % 7];
+    const tests: [string, (d: number) => boolean][] = [...hint.text.matchAll(/\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)days?\b/gi)].map((m) => { const name = `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()}day`; return [`weekday(${f.expr}) == '${name}'`, (d: number) => at(d) === name]; });
+    if (/\bweekends?\b/i.test(hint.text)) tests.push([`is_weekend(${f.expr})`, (d) => /^S/.test(at(d))]);
+    for (const [e, g] of tests) {
+      const keys = f.days!.map((d) => (d === null ? "" : g(d) ? "1" : "0"));
+      if (new Set(keys).size === 2 && !keys.includes("")) kinds.push({ keys, cost: 1.4, show: (ks, cs) => `if(${e}, ${cs[ks.indexOf("1")]}, ${cs[ks.indexOf("0")]})` });
+    }
+  }
   const byKind = (groups: Map<string, number[]>, wantKey: string[], j: number, D: number) => {
     const y = want.keys[j].map((k) => (k.startsWith("#") ? Number(k.slice(1)) : NaN));
     if (y.some(Number.isNaN) || new Set(y).size < 2) return [];
@@ -1021,26 +1050,31 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         if (open.length && open.length < rest.length) early = emit(explainRows(want, [...local], order.length, { hint, forced: new Map(js.map((j, d) => [j, local[d]])), grouped: true, keep: 8, deadline, quick: true }).filter((p) => p.cost < want.columns.length * 4 && !open.some((j) => /\bif\(|running_total|previous\(/.test(p.columns[j].expr) || [...p.columns[j].expr.matchAll(/round\(.*[*\/] (\d+(?:\.\d+)?)/g)].some((m) => ![100, 60, 1000, 24].includes(Number(m[1])) && !hint.numbers.has(Number(m[1]))))));
         // "How many of those are high priority": a figure the sentence ties to a value may match a plain count by luck.
         const spoken = (hint.values?.size && rest.length > 1) || want.rows === 1 ? rest.filter((j) => !direct.get(j)!.some((a) => nameBonus(want.columns[j], a.of) < 0 || a.cost < 1.3)) : rest.filter((j) => open.includes(j) || (direct.get(j)!.every((a) => aggCost(a, want.columns[j]) > 2.7)));
-        const look = early ? spoken.filter((j) => !open.includes(j)) : spoken;
+        // "dearest_unsold": the name itself says which rows, even when the dearest of all happens to be one of them.
+        const blankOf = (j: number) => { const m = /(?:^|[^a-z])un([a-z]{3,})/i.exec(want.columns[j])?.[1].toLowerCase(); return m ? raw.find((f) => f.column && f.keys.includes("") && f.column.toLowerCase().startsWith(m)) : undefined; };
+        const look = early ? spoken.filter((j) => !open.includes(j)) : [...new Set([...spoken, ...(where ? [] : rest.filter(blankOf))])];
         if (look.length) {
           // Totals of only some rows, one column at a time: "paid", "late".
           const still: number[] = [];
+          const chosen = new Map<string, Atom>();
+          const picks = aggs.filter((a) => /^(max|min|mean)$/.test(a.fn) && a.cost < 2).sort((a, b) => a.cost - b.cost).slice(0, 12);
           const heavy = aggs.filter((a) => a.fn === "sum" && a.cost < 3.3 && !/ - | \+ /.test(a.expr)).slice(0, 10).map((a) => ({ a, all: wantKey.map((k) => a.run(groups.get(k)!) as number) }));
           let common: Atom[] | undefined;
           for (const j of look) {
             const hits: { agg: Agg; cost: number; cond?: Atom }[] = [];
             const asked = norm(want.columns[j]);
+            const blank = where ? undefined : blankOf(j);
             const D = digitsOf(j);
             // Only a column of figures up to 100 can be a percentage, and only an open one is worth the time.
             const shown = want.keys[j].filter((k) => k !== UNSURE).map((k) => (k.startsWith("#") ? Number(k.slice(1)) : NaN));
             const share = !open.includes(j) || new Set(shown).size < 2 || !shown.every((x) => x >= 0 && x <= 100) ? 0 : shown.every((x) => x <= 1) ? 1 : 100;
             if (Date.now() < deadline && (!where || where.cost < 4 || sure))
               for (const c of allConditions()) {
-                if (c.cost > 5 || hits.length > 12) break;
+                if (c.cost > 5 || hits.length > 24) break;
                 if (where && c.uses === where.uses && !(/ != /.test(where.expr) && / == /.test(c.expr))) continue;
                 const part = narrowed(groups, c.bits);
                 const literal = norm(/'([^']*)'/.exec(c.expr)?.[1] ?? "");
-                const named = (literal.length > 1 && (literal.includes(asked) || asked.includes(literal)) ? -2 : asked.length > 2 && norm(c.expr).includes(asked.slice(0, 12)) ? -1.5 : 0) + (c.said ? -1 : 0);
+                const named = (literal.length > 1 && (literal.includes(asked) || asked.includes(literal)) ? -2 : asked.length > 2 && norm(c.expr).includes(asked.slice(0, 12)) ? -1.5 : 0) + (c.said ? -1 : 0) + (blank && c.expr === `is_empty(${blank.expr})` ? -3 : 0);
                 // "Money out": the same total with its sign turned round.
                 for (const a of aggs) {
                   if (a.fn !== "sum" || a.cost > 2) continue;
@@ -1057,6 +1091,13 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
                   hits.push({ agg: { expr: `sum(if(${c.expr}, ${body}, 0))`, fn: "sum", of: a.of, cost: a.cost + c.cost, run: (rows) => a.run(rows.filter((i) => has(c.bits, i))) }, cost: a.cost + c.cost + 0.5 + named - (a.fn === "count" && /\b(how many|number of)\b/i.test(hint.text) ? 1 : 0), cond: c });
                   break;
                 }
+                // "The dearest thing still unsold."
+                if ((open.includes(j) || (blank && c.uses === blank.expr)) && c.cost < 4)
+                  for (const a of picks) {
+                    if (!matches(a, part, j) || !wantKey.every((k) => part.get(k).length)) continue;
+                    hits.push({ agg: { expr: `${a.fn}(if(${c.expr}, ${a.expr.slice(a.fn.length + 1, -1)}, null))`, fn: a.fn, of: a.of, cost: a.cost + c.cost, run: (rows) => a.run(rows.filter((i) => has(c.bits, i))) }, cost: a.cost + c.cost + 0.9 + named });
+                    break;
+                  }
                 // The share of a group's amount that meets a condition.
                 if (c.cost < 4 && share)
                   for (const { a, all } of heavy) {
@@ -1072,7 +1113,24 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
               }
             if (open.includes(j)) common = (common ?? hits.map((h) => h.cond)).filter((c): c is Atom => !!c && hits.some((h) => h.cond === c));
             if (!hits.length && open.includes(j)) hits.push(...byKind(groups, wantKey, j, D));
+            // First half and second half: what one column counts, the next leaves out.
+            for (const h of hits) {
+              const turned = h.cond && / (<=|>=|<|>) /.test(h.cond.expr) ? h.cond.expr.replace(/ (<=|>=|<|>) /, (_, o: string) => ` ${({ "<=": ">", ">=": "<", "<": ">=", ">": "<=" } as Record<string, string>)[o]} `) : undefined;
+              if (turned && chosen.has(turned)) h.cost -= 1;
+            }
+            // No row sits exactly on the limit, so "over 45" and "45 and over" look the same here: take the one that leaves no gap.
+            for (const h of [...hits])
+              for (const c of chosen.values()) {
+                const m = /^(.+) (<=|>=|<|>) (\S+)$/.exec(c.expr);
+                if (!m || !h.cond || h.cond.expr === c.expr || !h.agg.expr.includes(h.cond.expr) || h.cond.uses !== c.uses) continue;
+                const rest = `${m[1]} ${({ "<=": ">", ">=": "<", "<": ">=", ">": "<=" } as Record<string, string>)[m[2]]} ${m[3]}`;
+                if (rest === h.cond.expr || !Array.from({ length: n }, (_, i) => i).every((i) => has(h.cond!.bits, i) !== has(c.bits, i))) continue;
+                const have = hits.find((x) => x.cond?.expr === rest);
+                if (have) have.cost = Math.min(have.cost, h.cost - 1);
+                else hits.push({ agg: { ...h.agg, expr: h.agg.expr.replace(h.cond.expr, rest) }, cost: h.cost - 1, cond: { ...h.cond, expr: rest } });
+              }
             for (const h of hits.sort((x, y) => x.cost - y.cost).slice(0, 4)) addAgg(h.agg, h.cost);
+            if (hits[0]?.cond) chosen.set(hits[0].cond.expr, hits[0].cond);
             const done = hits.length > 0;
             if (!done && open.includes(j)) still.push(j);
           }
@@ -1146,7 +1204,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         continue;
       }
       later.push({ bar, after, run: () => {
-      const list = allConditions();
+      const list = wheres?.size ? [...allConditions()].sort((a, b) => Number(wheres.has(b.expr)) - Number(wheres.has(a.expr))) : allConditions();
       let hits = 0;
       const probe = rest.find((j) => want.keys[j].some((k) => k.startsWith("#"))) ?? rest[0];
       const probes = aggs.filter((a) => a.cost < 4);

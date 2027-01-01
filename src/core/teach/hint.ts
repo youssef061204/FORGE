@@ -12,6 +12,7 @@ const inDigits = (s: string) => s.replace(/\b(two|three|four|five|six|seven|eigh
 export function hintFrom(text: string): Hint {
   // 200k is 200000, 1.5m is 1500000.
   text = text.replace(/\b(\d+(?:\.\d+)?) ?(k|m|thousand|million)\b(?! ?(?:per|\/))/gi, (all, n: string, u: string) => (/^(k|t)/i.test(u) ? String(Number(n) * 1e3) : /million/i.test(u) || Number(n) < 100 && /^m$/.test(u) === false && u === "M" ? String(Number(n) * 1e6) : all));
+  text = text.replace(/\bhalf(?:[- ]price| off| the price)\b/gi, (all) => `${all} (0.5)`).replace(/\bdouble\b/gi, "double (2)");
   // "Two weeks" in a file of dates is 14 days.
   const spans = text.replace(/\b(\d+|one|two|three|four|six|eight) weeks?\b(?! (?:old|number))/gi, (all, n: string) => { const k = COUNT_WORDS[n.toLowerCase()] ?? Number(n); return `${k * 7} days`; }).replace(/\b((?:more|less|older|longer|over|under|within|past|last|next|least)(?: than)?(?: the)?) (?:an? |one )?(week|month|year)\b(?! of)/gi, (all, lead: string, u: string) => (/\b(?:past|last|next)$/i.test(lead) || (/\bthe$/i.test(lead) && !/within/i.test(lead)) || !/ (?:an?|one) \w+$/i.test(all) ? all : `${lead} ${({ week: 7, month: 30, year: 365 } as Record<string, number>)[u.toLowerCase()]} days`)).replace(/\ba fortnight\b/gi, "14 days").replace(/\bhalf an hour\b/gi, "30 minutes");
   // File names and date patterns aren't conditions.
@@ -281,6 +282,8 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
   // "Biggest first" holds next month too, even when this file came that way already.
   const sorts = steps.filter((s, i) => s.op === "sort" && steps[i + 1]?.op !== "dedupe" && !(s.by.length === 1 && /^(original|group)_order$/.test(s.by[0])));
   const last = sorts.at(-1);
+  // "sum_if_date_…" is a figure the search made up, not a date.
+  const worked = (by: string) => steps.some((x) => x.op === "summarize" && Object.entries(x.set).some(([k, e]) => /^(sum|count|mean)\(/.test(e) && by.replace(/ desc$/, "").replace(/^num\(|\)$/g, "").replace(/`/g, "") === k));
   if (hint.order) {
     const by = last?.op === "sort" ? last.by[0] : undefined;
     if (!by) d += 2.5;
@@ -290,7 +293,12 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
       const spoken = plainWords(hint.orderWords ?? "");
       if (spoken.some((w) => w.length > 3 && [...(hint.allColumns ?? []), ...recipe.outputs.flatMap((o) => (o.kind === "file" ? (o.columns ?? []) : []))].some((c) => plainWords(c).includes(w))) && !name.some((w) => spoken.some((x) => x === w || x === `${w}s` || w === `${x}s`))) d += 1;
     }
-  } else if (last?.op === "sort" && !/"limit"/.test(text) && hint.text && !(last.by.length === 1 && groups.has(last.by[0])) && !/month|week|year|date|day/i.test(last.by[0])) d += 0.8;
+  } else if (last?.op === "sort" && !/"limit"/.test(text) && hint.text && !(last.by.length === 1 && groups.has(last.by[0])) && (worked(last.by[0]) || !/month|week|year|date|day/i.test(last.by[0]))) d += 0.8;
+  // "The dearest thing still unsold" can't come from the sold ones alone.
+  for (const c of hint.allColumns ?? []) {
+    const stem = /^[a-z]{3,}/i.exec(c)?.[0];
+    if (stem && new RegExp(`\\bun${stem}\\b`, "i").test(hint.text) && new RegExp(`not is_empty\\([^;'\\d]*\\b${stem}`, "i").test(signs) && !new RegExp(`(?<!not )is_empty\\([^;'\\d]*\\b${stem}`, "i").test(signs)) d += 5;
+  }
   if (hint.ties && !(last?.op === "sort" && last.by.length > 1)) d += 1.5;
   if (/\bago\b/i.test(hint.text) && /days_until\([^)]*\) [<>]=? [1-9]/.test(signs)) d += 1.5;
   if (hint.window === "ahead" && /days_until\([^)]*\) [<>]=? -\d/.test(signs)) d += 1.5;

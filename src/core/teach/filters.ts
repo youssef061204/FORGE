@@ -405,12 +405,17 @@ export function learnFilter(atoms: Atom[], target: Target, keep = 8, hint: Hint 
         }
       }
   }
-  if (!found.length || found[0].cost > 6) {
+  // "A red card or at least three yellows": said outright, so it is tried even when something simpler fits by luck.
+  const either = /\bor (?:at least|at most|more than|fewer than|less than|over|under|above|below|an?|any|no|has|have|had|with|is|are|was|were|who|that|those|when|if|still)\b/i.test(hint.text);
+  if (either || !found.length || found[0].cost > 6) {
     const tight = atoms.filter((a) => clear(a.bits)).slice(0, 220);
     for (let a = 0; a < tight.length; a++)
       for (let b = a + 1; b < tight.length; b++) {
         for (let k = 0; k < w; k++) tmp[k] = tight[a].bits[k] | tight[b].bits[k];
-        if (right(tmp)) found.push(join([tight[a], tight[b]], "or"));
+        if (right(tmp)) {
+          const both = join([tight[a], tight[b]], "or");
+          found.push(either && tight[a].uses !== tight[b].uses ? { ...both, cost: both.cost - 3.5 } : both);
+        }
         if (found.length > 600) break;
       }
   }
