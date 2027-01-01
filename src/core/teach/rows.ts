@@ -10,7 +10,7 @@ import { printName } from "../recipe/expr";
 import { roundTo } from "../recipe/functions";
 import { feature, type Feature } from "./features";
 import { atomsFor, learnFilter, type Atom, type Target } from "./filters";
-import type { Hint } from "./hint";
+import { saidBands, type Hint } from "./hint";
 import { formulasFor, nameBonus, type Formula } from "./formulas";
 
 /** Stands for a cell nobody is sure of: it fits anything. */
@@ -49,6 +49,17 @@ export function align(report: Report, features: Feature[], n: number, hint: Hint
       for (const k of want) if (!s.has(k)) return false;
       return true;
     });
+    // "ASH, Ari" is "Ari Ash" in other words: enough to match the rows, though not yet a rule.
+    if (!fits.length && want.size > report.rows * 0.6 && !report.keys[j].some((k) => k.startsWith("#"))) {
+      const words = (v: unknown) => String(v ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(" ");
+      const cells = new Map(report.values[j].map((v, i) => [words(v), report.keys[j][i]]));
+      if (cells.size === want.size && ![...cells.keys()].some((w) => !w.includes(" ")))
+        for (const f of features) {
+          if (!f.column || f.nums || f.days) continue;
+          const keys = f.values.map((v) => cells.get(words(v)) ?? "");
+          if (new Set(keys.filter(Boolean)).size === cells.size) return [feature("", keys.map((k) => k || null), f.cost + 1)];
+        }
+    }
     const score = (f: Feature) => f.cost + nameBonus(name, f.column) * 2 + (hint.words.has((f.column ?? "").toLowerCase()) ? -0.3 : 0);
     return fits.sort((a, b) => score(a) - score(b)).slice(0, 5);
   });
@@ -88,7 +99,7 @@ export function align(report: Report, features: Feature[], n: number, hint: Hint
       const r = refine(rc, sc, j, f);
       if (!r) continue;
       any = true;
-      picks.set(j, f);
+      if (f.expr) picks.set(j, f);
       walk(d + 1, r.rc, r.sc, picks, cost + f.cost + nameBonus(report.columns[j], f.column));
       picks.delete(j);
     }
@@ -97,7 +108,7 @@ export function align(report: Report, features: Feature[], n: number, hint: Hint
     if (!any || (worked && report.keys[j][0]?.startsWith("#") && nameBonus(report.columns[j], options[j][0]?.column) === 0)) walk(d + 1, rc, sc, picks, cost + (any ? 2.5 : 1.5));
   };
   walk(0, new Array(report.rows).fill(0), new Int32Array(n), new Map(), 0);
-  return out.filter((a) => a.picks.size > 0 || report.columns.every((_, j) => !options[j].length)).sort((a, b) => a.cost - b.cost);
+  return out.filter((a) => a.picks.size > 0 || options.some((fs) => fs[0]?.expr === "") || report.columns.every((_, j) => !options[j].length)).sort((a, b) => a.cost - b.cost);
 }
 
 export type RowOptions = {
@@ -134,6 +145,12 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
     if (!f) known.set(id, (f = formulasFor(report.columns[j], report.values[j], features, rows, o.hint, report.keys[j][0]?.startsWith("#") ? 4 : 9, o.quick)));
     return f;
   };
+  /** No rule, an unlikely one, or one that hangs on a date nobody mentioned. */
+  const bands = saidBands(o.hint.text);
+  const spelled = bands !== undefined;
+  /** The sentence names a label that this rule could never give. */
+  const unsaid = (c: { options: Formula[] }, j: number) => !!bands && !!c.options.length && report.values[j].every((v) => bands.some((b) => b.label.toLowerCase() === String(v).toLowerCase())) && !bands.every((b) => c.options[0].expr.toLowerCase().includes(`'${b.label.toLowerCase()}'`));
+  const vague = (c: { options: Formula[] }) => !c.options.length || (spelled && /^'(?:[^'\\]|\\.)*'$/.test(c.options[0].expr)) || c.options[0].cost > 6.5 || (!o.hint.dates?.length && /'\d{4}-\d\d-\d\d/.test(c.options[0].expr));
   const leaned = new Map<string, Formula[]>();
   const lean = (columns: { name: string; options: Formula[] }[], rows: number[]) => {
     const worked: Feature[] = [];
@@ -142,17 +159,18 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
       if (!best || best.column || best.cost > 8 || !report.keys[j].every((k) => k.startsWith("#"))) return;
       const inner = /^round\((.*?)(?:, \d+)?\)$/.exec(best.expr)?.[1];
       for (const e of new Set([inner, best.expr])) {
-        const vs = e && evaluate(e, features, n, rows);
+        const vs = e && (features.find((f) => f.expr === e)?.values ?? evaluate(e, features, n, rows));
         if (vs) worked.push(feature(`(${e})`, vs, 1.3 + best.cost * 0.15, report.columns[j]));
       }
     });
     if (!worked.length) return;
     columns.forEach((c, j) => {
-      if (c.options.length && c.options[0].cost <= 6.5) return;
+      if (!vague(c) && !unsaid(c, j)) return;
       const id = `${j}|${rows.join()}`;
       let f = leaned.get(id);
-      if (!f && !report.keys[j].includes(UNSURE)) leaned.set(id, (f = formulasFor(report.columns[j], report.values[j], [...worked.filter((w) => w.column !== c.name), ...features.filter((x) => x.column)], rows, o.hint, 4, false).filter((x) => x.cost < (c.options[0]?.cost ?? Infinity))));
-      c.options = [...(f ?? []), ...c.options].sort((x, y) => x.cost - y.cost);
+      if (!f && !report.keys[j].includes(UNSURE)) leaned.set(id, (f = formulasFor(report.columns[j], report.values[j], [...worked.filter((w) => w.column !== c.name), ...features.filter((x) => x.column)], rows, o.hint, 4, false).filter((x) => vague({ options: [x] }) ? x.cost < (c.options[0]?.cost ?? Infinity) : true)));
+      const all = [...(f ?? []), ...c.options].map((x) => (vague({ options: [x] }) && x.cost <= 6.5 ? { ...x, cost: x.cost + 2.5 } : x));
+      c.options = all.filter((x, i) => all.findIndex((y) => y.expr === x.expr) === i).sort((x, y) => x.cost - y.cost);
     });
   };
   for (const a of align(report, features, n, o.hint, o.forced)) {
@@ -210,7 +228,7 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
         columns.push({ name: report.columns[j], options });
       }
       // A share of the value, a pass mark for the total: one column of the report worked out from another.
-      if (columns.length === report.columns.length && columns.some((c) => !c.options.length || c.options[0].cost > 6.5)) lean(columns, rows);
+      if (columns.length === report.columns.length && columns.some((c, j) => vague(c) || unsaid(c, j))) lean(columns, rows);
       if (columns.length < report.columns.length || columns.some((c) => !c.options.length)) continue;
       const grouped = t.firsts?.length && rows.every((r, i) => i === 0 || t.firsts![r] > t.firsts![rows[i - 1]]);
       const orders: ({ sort?: string[]; cost: number } | undefined)[] = t.sort ? [{ sort: t.sort, cost: t.tied ? 0.9 : 0 }, ...(o.grouped && !t.tied && t.limit && t.sort.length === 1 && a.picks.get(0)?.column ? [{ sort: [...t.sort, a.picks.get(0)!.expr], cost: 0.9 }] : [])] : orderOf(rows, features, report, kept, o.grouped === true, o.hint.order !== undefined, o.hint.ties);
@@ -283,6 +301,8 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
     else if (f.days) add(f.values.some((v) => typeof v === "string" && v.includes("/")) ? `date(${f.expr})` : f.expr, (i) => (typeof f.values[rows[i]] === "string" && !(f.values[rows[i]] as string).includes("/") ? (f.values[rows[i]] as string) : f.days![rows[i]]), 1.3);
     else add(f.expr, (i) => (f.values[rows[i]] === null || f.values[rows[i]] === "" ? null : String(f.values[rows[i]])), 1.5);
   }
+  // "Sorted by surname": part of a column.
+  if (told) for (const f of features) if (!f.column && !f.nums && !f.days && /^split_part\(/.test(f.expr) && f.keys.every((k) => k !== "")) add(f.expr, (i) => String(f.values[rows[i]]), 1.9);
   const steady = (i: number) => seq[i] > seq[i - 1];
   const ok1 = keys.filter((k) => k.cmp.every((c, i) => i === 0 || c < 0 || (c === 0 && steady(i))));
   // "Ties in alphabetical order", "by date and time": a second key that settles nothing here may matter next month.

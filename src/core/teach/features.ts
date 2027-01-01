@@ -178,6 +178,8 @@ export function derived(base: Feature[], limit = 400): Feature[] {
   for (const f of base) {
     if (!f.column) continue;
     const e = f.expr;
+    const at = f.nums || f.days ? undefined : clockOf(f);
+    if (at) push(`num(split_part(${e}, ':', 1))`, at.map((x) => (x === null ? null : Math.floor(x / 60))), 2.2);
     if (f.days) {
       const d = f.days;
       const map = (g: (x: number) => Json) => d.map((x) => (x === null ? null : g(x)));

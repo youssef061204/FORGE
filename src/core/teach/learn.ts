@@ -42,6 +42,12 @@ export function readReport(r: TeachReport, asRow = false): Shape {
       const kinds = new Set(inner.map((x) => typeof x));
       if (!asRow && plain && kinds.size === 1 && inner.length > 0 && kinds.has("number")) return { table: { columns: ["key", "value"], rows: Object.entries(v).map(([key, value]) => ({ key, value })) }, shape: { map: { key: "key", value: "value" } } };
       if (plain) return { table: { columns: Object.keys(v), rows: [v] }, shape: "row" };
+      // {"Oslo": {"orders": 7, "total": 90}, …}: a row for each entry.
+      if (inner.length && inner.every((x) => isRecord(x) && Object.values(x).every((y) => y === null || typeof y !== "object"))) {
+        const inside = [...new Set(inner.flatMap((x) => Object.keys(x as object)))];
+        const key = ["key", "name", "entry"].find((k) => !inside.includes(k)) ?? "the key";
+        return { table: { columns: [key, ...inside], rows: Object.entries(v).map(([k, x]) => ({ [key]: k, ...(x as Row) })) }, shape: { map: { key } } };
+      }
     }
     throw new Error("This JSON isn't a list of rows or a simple object, so it can't be learned yet.");
   }
@@ -763,6 +769,13 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
       show: (ks: string[], cs: number[]) => { const order = [">", "==", "<"].filter((k) => ks.includes(k)); const c = (k: string) => cs[ks.indexOf(k)]; return order.slice(0, -1).map((k) => `if(num(${a.expr}) ${k} num(${b.expr}), ${c(k)}, `).join("") + c(order.at(-1)!) + ")".repeat(order.length - 1); },
     }))),
   ];
+  // "5%, or 8% on deals over 20000": a rate for the rows on each side of a number.
+  for (const f of nums.filter((x) => x.column).slice(0, 7))
+    for (const [t, ops] of hint.limits ?? []) {
+      const op = ops.has(">=") ? ">=" : ">";
+      const keys = f.nums!.map((x) => (x === null ? "" : (op === ">=" ? x >= t : x > t) ? "1" : "0"));
+      if (new Set(keys).size === 2 && !keys.includes("")) kinds.push({ keys, cost: 1.8, show: (ks, cs) => `if(num(${f.expr}) ${op} ${t}, ${cs[ks.indexOf("1")]}, ${cs[ks.indexOf("0")]})` });
+    }
   const byKind = (groups: Map<string, number[]>, wantKey: string[], j: number, D: number) => {
     const y = want.keys[j].map((k) => (k.startsWith("#") ? Number(k.slice(1)) : NaN));
     if (y.some(Number.isNaN) || new Set(y).size < 2) return [];
@@ -770,11 +783,13 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
     for (const f of kinds) {
       if (f.keys.includes("")) continue;
       const ks = [...new Set(f.keys)];
-      if (ks.length < 2 || want.rows <= ks.length) continue;
+      if (ks.length < 2 || want.rows < ks.length) continue;
       for (const it of [undefined, ...items.slice(0, 14)]) {
         const part = ks.map((k) => wantKey.map((w) => groups.get(w)!.reduce((s, i) => s + (f.keys[i] === k ? (it ? (it.values[i] ?? 0) : 1) : 0), 0)));
         const cs = rates(part, y, 0.5 * 10 ** -D + 1e-9);
         if (!cs || cs.some((c) => weight(c) > (spoken(c, hint.numbers) ? 5 : 2)) || new Set(cs).size < 2) continue;
+        // As many rates as figures always fit; then only rates the sentence gives, or plain adding and taking off, will do.
+        if (want.rows === ks.length && !cs.every((c) => Math.abs(c) === 1 || c === 0 || spoken(c, hint.numbers))) continue;
         const cost = 2 + f.cost + (it?.cost ?? 0.6) + cs.reduce((s, c) => s + (c === 0 || spoken(c, hint.numbers) ? 0.3 : 0.9 + 0.5 * weight(c)), 0);
         const expr = `sum(${it ? `${/ [-+] /.test(it.expr) ? `(${it.expr})` : it.expr} * ` : ""}${f.show(ks, cs)})`;
         found.push({ cost, agg: { expr, fn: "sum", of: "", cost, run: (rows) => rows.reduce((s, i) => s + cs[ks.indexOf(f.keys[i])] * (it ? (it.values[i] ?? 0) : 1), 0) } });
@@ -847,7 +862,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
             const hits: { agg: Agg; cost: number }[] = [];
             const asked = norm(want.columns[j]);
             const D = digitsOf(j);
-            if (Date.now() < deadline && (!where || where.cost < 4))
+            if (Date.now() < deadline && (!where || where.cost < 4 || sure))
               for (const c of allConditions()) {
                 if (c.cost > 5 || hits.length > 12) break;
                 if (where && c.uses === where.uses && !(/ != /.test(where.expr) && / == /.test(c.expr))) continue;
@@ -906,6 +921,18 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
           const g = narrowed(whole, c.bits);
           if (wantKey.every((k) => g.get(k).length) && rest.every((j) => aggs.some((a) => matches(a, g, j)))) attempt(c);
         }
+      // A group missing from the report may have had no rows left: "deals won or lost", for someone with only open ones.
+      if (plainFit && rest.length && whole.size > want.rows) {
+        const wanted = new Set(wantKey);
+        let hits = 0;
+        // Not the group's own name, and not something nearly every row has to itself.
+        const kindly = new Set(raw.filter((f) => f.column && !keys.includes(f) && !f.nums && new Set(f.keys).size <= Math.min(12, n * 0.5)).map((f) => f.expr));
+        for (const c of allConditions().filter((x) => kindly.has(x.uses))) {
+          if (Date.now() > deadline || hits >= 4) break;
+          const g = narrowed(whole, c.bits);
+          if (wantKey.every((k) => g.get(k).length) && [...whole.keys()].every((k) => wanted.has(k) || !g.get(k).length) && attempt(c, true)) hits++;
+        }
+      }
       const bar = keyCost + rest.length * 3 + 2;
       if (!rest.length || (plainFit && cheapestPlan() < bar)) continue;
       later.push({ bar, run: () => {

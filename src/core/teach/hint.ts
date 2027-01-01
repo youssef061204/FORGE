@@ -9,8 +9,10 @@ const COUNT_WORDS: Record<string, number> = { once: 1, twice: 2, thrice: 3, one:
 export function hintFrom(text: string): Hint {
   // 200k is 200000, 1.5m is 1500000.
   text = text.replace(/\b(\d+(?:\.\d+)?) ?(k|m|thousand|million)\b(?! ?(?:per|\/))/gi, (all, n: string, u: string) => (/^(k|t)/i.test(u) ? String(Number(n) * 1e3) : /million/i.test(u) || Number(n) < 100 && /^m$/.test(u) === false && u === "M" ? String(Number(n) * 1e6) : all));
+  // "Two weeks" in a file of dates is 14 days.
+  const spans = text.replace(/\b(\d+|one|two|three|four|six|eight) weeks?\b(?! (?:old|number))/gi, (all, n: string) => { const k = COUNT_WORDS[n.toLowerCase()] ?? Number(n); return `${k * 7} days`; }).replace(/\ba fortnight\b/gi, "14 days").replace(/\bhalf an hour\b/gi, "30 minutes");
   // File names and date patterns aren't conditions.
-  const t = text.replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b\d{1,2}:\d\d\b/gi, " ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
+  const t = spans.replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b\d{1,2}:\d\d\b/gi, " ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
   const numbers = new Set<number>();
   for (const m of t.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const n = Number(m[0].replaceAll(",", ""));
@@ -125,6 +127,55 @@ export function labelLimits(labels: string[]): Map<number, Set<string>> {
   return out;
 }
 
+export type SaidBand = { label: string; /** where the next band begins */ op?: "<" | "<="; to?: number };
+/** "Under 1 is new, 1 to 2 is regular, 3 or more is veteran"; "pass for 70 or more and fail below". */
+export function saidBands(text: string): SaidBand[] | undefined {
+  const N = "[$€£]?(\\d+(?:,\\d{3})*(?:\\.\\d+)?)%?";
+  const unit = "(?: (?:days?|years?|months?|weeks?|hours?|minutes?|points?|marks?|kg|km|miles?|units?|percent))?";
+  const num = (s: string) => Number(s.replaceAll(",", ""));
+  const found: { label: string; lo?: number; over?: boolean; hi?: number; under?: boolean; rest?: "low" | "high" | "any" }[] = [];
+  for (const clause of text.replace(/(\d),(?=\d{3})/g, "$1").split(/[,;:.](?!\d)|\band\b(?! (?:over|above|up|under|below|more|older|less))|\bbut\b|\bor\b(?= \w+ (?:if|when|for|over|under|from|at))/i)) {
+    let hit: Omit<(typeof found)[number], "label"> | undefined;
+    let left = clause;
+    for (const [re, make] of [
+      [`(?:between |from )?${N} ?(?:-|–|to|and) ?${N}${unit}`, (m) => ({ lo: num(m[1]), hi: num(m[2]) })],
+      [`${N}${unit} ?(?:\\+|(?:or|and) (?:more|over|above|higher|older|longer|up))`, (m) => ({ lo: num(m[1]) })],
+      [`(?:at least|from) ${N}${unit}`, (m) => ({ lo: num(m[1]) })],
+      [`(?:over|above|more than|longer than|older than) ${N}${unit}`, (m) => ({ lo: num(m[1]), over: true })],
+      [`${N}${unit} (?:or|and) (?:less|under|below|fewer|lower|younger)|(?:up to|at most) ${N}${unit}`, (m) => ({ hi: num(m[1] ?? m[2]) })],
+      [`(?:under|below|less than|fewer than|younger than) ${N}${unit}`, (m) => ({ hi: num(m[1]), under: true })],
+      ["\\b(?:below|under|less)(?: that)?\\b", () => ({ rest: "low" })],
+      ["\\b(?:above|over|more)(?: that)?\\b", () => ({ rest: "high" })],
+      ["\\b(?:otherwise|the rest|everything else|anything else|all others|else)\\b", () => ({ rest: "any" })],
+    ] as [string, (m: RegExpExecArray) => Omit<(typeof found)[number], "label">][]) {
+      const m = new RegExp(re, "i").exec(clause);
+      if (!m) continue;
+      hit = make(m);
+      left = clause.slice(0, m.index) + " " + clause.slice(m.index + m[0].length);
+      break;
+    }
+    if (!hit) continue;
+    const words = left.replace(/["'“”‘’]/g, " ").trim().split(/\s+/).filter((w) => w && !/^(is|are|for|if|when|as|means?|a|an|the|it|its|gets?|called|counts?|with|marked|took|takes?|lasted|scored?|has|have|had|labell?ed|then|of|to|in|say|=|-|–)$/i.test(w));
+    if (!words.length || words.length > 3) continue;
+    found.push({ label: words.join(" "), ...hit });
+  }
+  if (found.length < 2 || found.length > 8) return undefined;
+  const low = found.map((f) => (f.rest === "low" ? -Infinity : f.rest === "high" ? Infinity : f.lo ?? (f.rest ? undefined : -Infinity)));
+  // "Otherwise" is whichever end nobody else took.
+  found.forEach((f, i) => { if (f.rest === "any") low[i] = low.includes(-Infinity) ? Infinity : -Infinity; });
+  const order = found.map((f, i) => ({ ...f, at: low[i]! })).sort((a, b) => a.at - b.at);
+  const out: SaidBand[] = [];
+  for (let i = 0; i < order.length; i++) {
+    const [a, b] = [order[i], order[i + 1]];
+    if (!b) { out.push({ label: a.label }); break; }
+    if (b.at === a.at) return undefined;
+    if (b.lo !== undefined) out.push({ label: a.label, op: b.over ? "<=" : "<", to: b.lo });
+    else if (a.hi !== undefined) out.push({ label: a.label, op: a.under ? "<" : "<=", to: a.hi });
+    else return undefined;
+  }
+  return out;
+}
+
 /** Ideas a sentence can name, and how each one looks in a recipe. */
 const IDEAS: [RegExp, RegExp, number][] = [
   [/\b(average|mean|typical)\b/i, /\bmean\(/, 2],
@@ -132,7 +183,7 @@ const IDEAS: [RegExp, RegExp, number][] = [
   [/\b(percent\w*|share|portion|proportion|%)/i, /sum\(num|\/ 100|\* 100|\bsum\(.*\/|\/.*\bsum\(/, 2],
   [/\bweekends?\b|\bsaturdays? (or|and) sundays?\b/i, /is_weekend/, 3],
   [/\b(from today|today (or|through|and|up|until)|next \d+ days|coming \d+ days|days from now)/i, /days_until\([^)]*\) >= 0|>= today/, 2],
-  [/\b(overdue|past|expired|ago|today|tomorrow|yesterday|from now|upcoming|next \d+|due|so far)\b/i, /days_until|today\(/, 1.6],
+  [/\b(overdue|past|expired|ago|today|tomorrow|yesterday|from now|upcoming|to come|still|for more than|nobody|next \d+|due|so far)\b/i, /days_until|today\(/, 1.6],
   [/\b(day of the month|\d+(st|nd|rd|th))\b/i, /\bday\(/, 2.5],
   [/\bhours?\b|o.clock|\btime of day\b|\b(am|pm)\b/i, /\bhour\(/, 1.5],
   [/\b(this|current|last|previous) (month|week|year)\b/i, /today\(\)/, 2.5],

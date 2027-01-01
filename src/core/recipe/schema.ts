@@ -86,7 +86,8 @@ export const STEP_OPS = stepSchema.options.map((o) => o.shape.op.value) as StepO
 const fileShape = z.union([
   z.literal("rows"),
   z.literal("row"),
-  z.object({ map: z.object({ key: name, value: name }).strict() }).strict(),
+  /** One entry per row. Without a value, each entry holds the row's other columns. */
+  z.object({ map: z.object({ key: name, value: name.optional() }).strict() }).strict(),
   z.object({ values: name }).strict(),
 ]);
 export type FileShape = z.infer<typeof fileShape>;

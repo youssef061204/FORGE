@@ -2,12 +2,12 @@
 import { roundTo } from "../recipe/functions";
 import { addBusinessDays } from "../recipe/time";
 import { dayText } from "../recipe/values";
-import { quoteText } from "../recipe/expr";
+import { printName, quoteText } from "../recipe/expr";
 import type { Json } from "../table";
 import { cellKey, clockGaps, numbersOf, daysOf, feature, type Feature } from "./features";
 import { atomsFor, learnFilter, upward } from "./filters";
 import { rates, weight } from "./solve";
-import type { Hint } from "./hint";
+import { saidBands, type Hint } from "./hint";
 
 export type Formula = { expr: string; cost: number; /** set when a whole column is copied */ column?: string };
 type Num = { expr: string; v: Float64Array; cost: number; simple: boolean };
@@ -83,6 +83,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     push(v === null || v === "" ? "null" : typeof v === "string" && !keys[0].startsWith("#") ? quoteText(v) : keys[0].startsWith("#") && typeof v === "string" ? quoteText(v.trim()) : String(v), 3);
   }
   const ys = numbersOf(target);
+  if (!ys) said();
   const mapped = features.map((f) => ({ f, nums: f.nums, days: f.days }));
   if (ys && ys.some((y) => y !== null)) numeric(ys);
   const yd = daysOf(target);
@@ -474,6 +475,11 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       .filter((p) => p.t.some((t) => t !== "") && new Set(p.t).size > (m > 2 ? 1 : 0) && want.some((w, i) => p.t[i] !== "" && w.includes(p.t[i])))
       .sort((a, b) => a.f.cost - b.f.cost)
       .slice(0, 40);
+    // "ASH, Ari": a part in capitals.
+    for (const f of features.filter((x) => !x.nums && !x.days).slice(0, 60)) {
+      const t = rows.map((r) => String(f.values[r] ?? "").toUpperCase());
+      if (t.every((x, i) => x && want[i].includes(x)) && t.some((x, i) => x !== String(f.values[rows[i]] ?? ""))) parts.push({ f: Object.assign(Object.create(f) as Feature, { expr: `upper(${f.expr})`, cost: f.cost + 0.8 }), t });
+    }
     let budget = 20000;
     const best: { parts: string[]; cost: number }[] = [];
     const walk = (at: number[], acc: string[], cost: number, used: number) => {
@@ -513,6 +519,22 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     }
     walk(new Array(m).fill(0), [], 0.6, 0);
     for (const b of best.slice(0, 3)) push(`concat(${b.parts.join(", ")})`, b.cost);
+  }
+
+  /** Labels the sentence spells out, even one no row has earned yet. */
+  function said() {
+    const bands = saidBands(hint.text);
+    if (!bands) return;
+    const same = new Map(target.map((v) => [norm(String(v ?? "")), String(v ?? "")]));
+    if (![...same.keys()].every((k) => bands.some((b) => norm(b.label) === k))) return;
+    const labels = bands.map((b) => same.get(norm(b.label)) ?? b.label);
+    for (const f of features) {
+      if (!f.nums || f.test) continue;
+      const which = (x: number) => { const i = bands.findIndex((b) => b.to !== undefined && (b.op === "<" ? x < b.to : x <= b.to)); return labels[i < 0 ? labels.length - 1 : i]; };
+      if (!rows.every((r, i) => f.nums![r] !== null && which(f.nums![r]!) === String(target[i]))) continue;
+      const e = f.column && f.expr === printName(f.column) ? `num(${f.expr})` : f.expr;
+      push(`${bands.slice(0, -1).map((b, i) => `if(${e} ${b.op} ${b.to}, ${quoteText(labels[i])}, `).join("")}${quoteText(labels.at(-1)!)}${")".repeat(bands.length - 1)}`, 1.2 + f.cost + 0.4 * bands.length);
+    }
   }
 
   /** Labels: "large" when the amount is at least 100, a name for each code, and so on. */
@@ -618,8 +640,10 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
   function partial() {
     const count = new Map<string, number>();
     for (const k of keys) count.set(k, (count.get(k) ?? 0) + 1);
-    const [fixed, times] = [...count].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
-    if (times < 2 || times > m - 2) return;
+    // A dash among figures stands for "none", even once.
+    const word = [...count].filter(([k]) => !k.startsWith("#"));
+    const [fixed, times] = (word.length === 1 && count.size > 2 ? word[0] : [...count].sort((a, b) => b[1] - a[1])[0]) ?? ["", 0];
+    if (times < (word.length === 1 && m > 4 ? 1 : 2) || times > m - 2) return;
     const rest = keys.map((k, i) => (k === fixed ? -1 : i)).filter((i) => i >= 0);
     const inner = formulasFor(name, rest.map((i) => target[i]), features.filter((f) => f.column), rest.map((i) => rows[i]), hint, 2).filter((f) => f.cost < 6 && !/^if\(|^'/.test(f.expr));
     if (!inner.length) return;
@@ -627,7 +651,10 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     const t = { n: m, classOf: Int32Array.from(keys, (k) => (k === fixed ? -1 : 0)), need: [rest.length], distinct: false };
     const v = target[keys.indexOf(fixed)];
     const shown = v === null || v === "" ? "null" : fixed.startsWith("#") ? fixed.slice(1) : quoteText(String(v));
-    for (const a of learnFilter(atomsFor(local, t, hint), t, 2)) for (const f of inner) push(`if(${a.expr}, ${f.expr}, ${shown})`, a.cost + f.cost + 2);
+    // Written out to full places, 12.50: beside a word the column can't be dressed as a whole.
+    const ps = new Set(rest.map((i) => /^-?\d+\.(\d+)$/.exec(String(target[i] ?? ""))?.[1].length ?? 0));
+    const full = (e: string) => (!fixed.startsWith("#") && fixed && typeof target[rest[0]] === "string" && ps.size === 1 && !ps.has(0) ? `fixed(${/^round\((.*), \d+\)$/.exec(e)?.[1] ?? e}, ${[...ps][0]})` : e);
+    for (const a of learnFilter(atomsFor(local, t, hint), t, 2)) for (const f of inner) push(`if(${a.expr}, ${full(f.expr)}, ${shown})`, a.cost + f.cost + 2);
   }
 
   function between(low: number, high: number): number {

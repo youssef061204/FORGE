@@ -1195,7 +1195,7 @@ export function compileRecipe(recipe: Recipe, inputs: InputSchemas, options: { n
         const shape = output.shape;
         if (shape && typeof shape === "object" && "map" in shape) {
           check(shape.map.key, "shape.map.key");
-          check(shape.map.value, "shape.map.value");
+          if (shape.map.value !== undefined) check(shape.map.value, "shape.map.value");
         }
         if (shape && typeof shape === "object" && "values" in shape) check(shape.values, "shape.values");
         if (output.format === "text" && !output.columns && !(shape && typeof shape === "object" && "values" in shape) && cols.length !== 1 && !cols.includes("line"))
@@ -1305,7 +1305,7 @@ export function encodeFile(output: FileOutput, table: TableData, columns: string
       if (k === null) throw new ValueError(`a key in ${output.name} is missing`);
       if (UNSAFE_KEYS.has(k)) throw new ValueError(`"${k}" cannot be used as a key`);
       if (Object.hasOwn(o, k)) throw new ValueError(`the key "${k}" appears twice in ${output.name}; summarize by it first`);
-      o[k] = cell(r, shape.map.value);
+      o[k] = shape.map.value !== undefined ? cell(r, shape.map.value) : Object.fromEntries(columns.filter((c) => c !== shape.map.key).map((c) => [c, cell(r, c)]));
     }
     value = o;
   } else if (typeof shape === "object" && "values" in shape) value = table.rows.map((r) => cell(r, shape.values));

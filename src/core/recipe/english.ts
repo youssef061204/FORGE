@@ -163,7 +163,7 @@ export function englishOutput(output: Output): string {
   }
   const shape = output.shape;
   let detail = "";
-  if (shape && typeof shape === "object" && "map" in shape) detail = ` as ${shape.map.key} → ${shape.map.value}`;
+  if (shape && typeof shape === "object" && "map" in shape) detail = shape.map.value !== undefined ? ` as ${shape.map.key} → ${shape.map.value}` : `, one entry for each ${shape.map.key}`;
   else if (shape && typeof shape === "object" && "values" in shape) detail = ` as a list of ${shape.values}`;
   else if (shape === "row") detail = " as a single object";
   else if (output.columns) detail = ` with columns ${output.columns.join(", ")}`;

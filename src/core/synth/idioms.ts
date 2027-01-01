@@ -156,7 +156,7 @@ function nameGroup(recipe: Recipe, tables: Record<string, Table>): Recipe {
   if (clean?.op === "derive" && Object.keys(clean.set).length === 1) missing.add(Object.keys(clean.set)[0]);
   else {
     recipe.steps.forEach((s, i) => { if (i > at) for (const c of s.op === "select" ? s.columns : s.op === "summarize" ? (s.by ?? []) : []) if (/^[A-Za-z_]\w*$/.test(c) && !before[i].includes(c)) missing.add(c); });
-    for (const o of recipe.outputs) if (o.kind === "file") for (const c of [...(o.columns ?? []), ...(typeof o.shape === "object" ? ("map" in o.shape ? [o.shape.map.key, o.shape.map.value] : [o.shape.values]) : [])]) if (/^[A-Za-z_]\w*$/.test(c) && !final.includes(c)) missing.add(c);
+    for (const o of recipe.outputs) if (o.kind === "file") for (const c of [...(o.columns ?? []), ...(typeof o.shape === "object" ? ("map" in o.shape ? [o.shape.map.key, ...(o.shape.map.value !== undefined ? [o.shape.map.value] : [])] : [o.shape.values]) : [])]) if (/^[A-Za-z_]\w*$/.test(c) && !final.includes(c)) missing.add(c);
   }
   if (missing.size !== 1) return recipe;
   const g = groups[0].index;

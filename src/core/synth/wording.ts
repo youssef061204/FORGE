@@ -423,7 +423,7 @@ function writtenObject(recipe: Recipe, request: string, tables: Record<string, T
   const o = files[0];
   if (!keys || keys.length < 2 || files.length !== 1 || o.kind !== "file" || o.from || o.shape === "row") return undefined;
   const { final } = columnsBefore(recipe, tables);
-  const have = typeof o.shape === "object" && "map" in o.shape ? [o.shape.map.key, o.shape.map.value] : (o.columns ?? final);
+  const have = typeof o.shape === "object" && "map" in o.shape ? (o.shape.map.value === undefined ? (o.columns ?? final) : [o.shape.map.key, o.shape.map.value]) : (o.columns ?? final);
   const missing = keys.filter((k) => !have.includes(k)), extra = have.filter((c) => !keys.includes(c));
   if (have.length !== keys.length || missing.length > 1 || missing.length !== extra.length) return undefined;
   const steps = [...recipe.steps];
