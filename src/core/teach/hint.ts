@@ -223,7 +223,12 @@ export const DIFFERENT = /\b(different|distinct|unique|separate|how many (?!rows
 /** How much a recipe disagrees with the sentence: 0 when everything in it was asked for. */
 export function disagreement(recipe: Recipe, hint: Hint): number {
   if (!hint.text.trim()) return 0;
-  const steps = recipe.steps.filter((s) => !(s.op === "derive" && "original_order" in s.set));
+  const all = recipe.steps.filter((s) => !(s.op === "derive" && "original_order" in s.set));
+  // "Under 40, 40-59, 60+": bands go from the lowest up, and nobody thinks to say so.
+  const cut = new Set(all.flatMap((s) => (s.op === "derive" ? Object.values(s.set).flatMap((e) => /^if\((.+?) <=? /.exec(e)?.[1] ?? []) : [])));
+  const lows = new Set(all.flatMap((s) => (s.op === "summarize" ? Object.entries(s.set).filter(([, e]) => cut.has(/^min\((.*)\)$/.exec(e)?.[1] ?? "")).map(([k]) => k) : [])));
+  const byBand = (s: (typeof all)[number]) => s.op === "sort" && s.by.length === 1 && lows.has(s.by[0].replace(/^num\(|\)$/g, "").replace(/`/g, ""));
+  const steps = !all.some(byBand) ? all : all.filter((s) => !byBand(s)).map((s) => (s.op === "summarize" ? { ...s, set: Object.fromEntries(Object.entries(s.set).filter(([k]) => !lows.has(k))) } : s));
   const groups = new Set(steps.flatMap((s) => (s.op === "summarize" ? s.by ?? [] : [])));
   // Groups listed from A to Z need no mention.
   const text = JSON.stringify(steps.filter((s) => !(s.op === "sort" && s.by.length === 1 && groups.has(s.by[0]))));

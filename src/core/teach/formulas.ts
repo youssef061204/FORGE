@@ -188,9 +188,9 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
         const odd = D === 0 && Math.abs(c - 1) < 0.1 && !spoken(c, hint.numbers) ? 5 : 0;
         const v = e.v.map((x) => x * c);
         const inv = nice(1 / c);
-        const useInverse = inv !== undefined && Number.isInteger(inv) && Math.abs(inv) > 1;
+        const useInverse = inv !== undefined && (Number.isInteger(inv) || hint.numbers.has(inv)) && Math.abs(inv) > 1;
         const before = found.length;
-        check({ expr: useInverse ? `${e.simple ? e.expr : `(${e.expr})`} / ${inv}` : `${e.simple ? e.expr : `(${e.expr})`} * ${c}`, v: useInverse ? e.v.map((x) => x / inv!) : v, cost: e.cost + 1 + odd + constCost(useInverse ? inv! : c), simple: false });
+        check({ expr: useInverse ? `${e.simple ? e.expr : `(${e.expr})`} / ${inv}` : `${e.simple ? e.expr : `(${e.expr})`} * ${c}`, v: useInverse ? e.v.map((x) => x / inv!) : v, cost: e.cost + 1 + odd + (useInverse && hint.numbers.has(inv!) ? 0.4 : constCost(useInverse ? inv! : c)), simple: false });
         if (found.length > before) return;
       }
     };
@@ -202,6 +202,8 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     };
     function constants(raw: number, slack: number): number[] {
       const out: number[] = [];
+      // "Over the 21.1 km": a number the sentence gives, to divide by.
+      for (const h of hint.numbers) if (h > 1 && Math.abs(1 / h - raw) <= slack) out.push(1 / h);
       const exact = nice(raw);
       if (exact !== undefined) out.push(exact);
       // A sixtieth is likelier than 0.0166.

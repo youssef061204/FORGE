@@ -223,8 +223,26 @@ export function Teach({ showcase }: { showcase: boolean }) {
                   <h2 className="font-display text-[24px] font-semibold">The rule</h2>
                   <p className="mt-1 text-[15px] text-dim">
                     It gives all {state.lines} lines of your report exactly.{" "}
-                    {learned.trust === "guess" ? <strong className="text-amber">It&apos;s an odd rule, though, so treat it as a guess and check its work.</strong> : learned.trust === "check" ? <strong className="text-amber">It&apos;s more involved than most, so read it through.</strong> : null}
+                    {learned.trust === "guess" ? <strong className="text-amber">It&apos;s an odd rule, though, so treat it as a guess and check its work.</strong> : learned.trust === "check" && !learned.inferred.length && !learned.unused.length ? <strong className="text-amber">It&apos;s more involved than most, so read it through.</strong> : null}
                   </p>
+                  {learned.unused.length > 0 && (
+                    <p className="mt-3 text-[15px] text-amber">
+                      You mentioned {learned.unused.join(" and ")}, but nothing in this report shows how {learned.unused.length === 1 ? "it is" : "they are"} used, so the rule leaves {learned.unused.length === 1 ? "it" : "them"} out. An example where {learned.unused.length === 1 ? "it matters" : "they matter"} would settle it.
+                    </p>
+                  )}
+                  {learned.inferred.length > 0 && (
+                    <div className="mt-3 text-[15px]">
+                      <p className="text-amber">You never mentioned {learned.inferred.length === 1 ? "this" : "these"}. FORGE worked {learned.inferred.length === 1 ? "it" : "them"} out from your report, so check {learned.inferred.length === 1 ? "it" : "them"}:</p>
+                      <ul className="mt-1 grid gap-1">
+                        {learned.inferred.slice(0, 6).map((x) => (
+                          <li key={x.value}>
+                            <strong className="num">{x.value}</strong>
+                            {x.where && x.where !== x.value && <span className="text-dim"> in <code className="break-words">{x.where}</code></span>}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   <ol className="mt-4 grid gap-2 text-[16px]">
                     {learned.steps.map((s, i) => (
                       <li key={i} className="flex gap-3">

@@ -401,7 +401,7 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
     // Weeks and months are listed in order on purpose.
     const dated = grouped && strict.find((k) => /^\u0000\d+$/.test(k.expr) && report.keys[Number(k.expr.slice(1))].every((v) => /^\d{4}-\d{2}/.test(v)));
     if (dated) return [{ sort: [dated.expr], cost: 0.3 }, { cost: 0.6 }];
-    const sorts = strict.map((k) => ({ sort: [k.expr], cost: (grouped && (rows.length >= 4 || k.expr === "\u00000") ? 0.4 : 1.2 + few) + k.cost - 1.1 }));
+    const sorts = strict.map((k) => ({ sort: [k.expr], cost: k.cost < 0.8 ? 0.3 : (grouped && (rows.length >= 4 || k.expr === "\u00000") ? 0.4 : 1.2 + few) + k.cost - 1.1 }));
     return grouped && sorts.length ? [...sorts, { cost: rows.length >= 4 ? 0.9 : 0.7 }].sort((a, b) => a.cost - b.cost) : [{ cost: 0 }, ...sorts];
   }
   // "Most first" may hold with ties that only a second key puts in order.

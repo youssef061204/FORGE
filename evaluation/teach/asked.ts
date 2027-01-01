@@ -10,7 +10,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import type { Json, Row, Table } from "../../src/core/table";
 import { keyOfTable } from "../../src/core/teach/ask";
 import { readReport } from "../../src/core/teach/learn";
+import { perColumn } from "../../src/core/teach/mistakes";
 import { answer, begin } from "../../src/core/teach/session";
+import { trustIn } from "../../src/core/teach/trust";
 import { inputsOf, runOn, same, textOf, type Expect, type Task } from "./dev3";
 
 type Truth = (files: Record<string, Row[]>, now: string) => { files: Expect[] };
@@ -64,7 +66,9 @@ export function teach(task: Task, truth: Truth | undefined, o: { hint: boolean; 
     const text = runOn(l.recipe, task.probe.files, task.probe.now);
     return text !== undefined && same(task.probe.expect.files![0], text);
   });
-  return { rank: good.indexOf(true), asked: s.asked, found: s.lessons.length, cost: s.lessons[0]?.cost, second: s.lessons[1]?.cost, cells: readReport({ name: e.name, format: e.format, text: textOf(e) }).table.rows.length, columns: readReport({ name: e.name, format: e.format, text: textOf(e) }).table.columns.length, open: !!s.question, top: s.lessons[0] && JSON.stringify(s.lessons[0].recipe.steps) };
+  const cols = readReport({ name: e.name, format: e.format, text: textOf(e) }).table.columns.length;
+  const trust = s.lessons[0] ? trustIn(s.lessons[0].recipe, perColumn(s.lessons[0], cols), s.hint ?? "") : "none";
+  return { rank: good.indexOf(true), trust, asked: s.asked, found: s.lessons.length, cost: s.lessons[0]?.cost, second: s.lessons[1]?.cost, cells: readReport({ name: e.name, format: e.format, text: textOf(e) }).table.rows.length, columns: readReport({ name: e.name, format: e.format, text: textOf(e) }).table.columns.length, open: !!s.question, top: s.lessons[0] && JSON.stringify(s.lessons[0].recipe.steps) };
 }
 
 if (!isMainThread && workerData?.asked) {
@@ -92,7 +96,7 @@ if (!isMainThread && workerData?.asked) {
     return count.get(t.family)! <= per;
   }).map((t) => t.id);
   const N = Number(args.get("--workers") ?? 8);
-  type R = { id: string; family: string; rank: number; asked: number; ms: number; top?: string };
+  type R = { id: string; family: string; rank: number; asked: number; ms: number; top?: string; trust?: string };
   const results: R[] = [];
   let open = N;
   for (let w = 0; w < N; w++) {
@@ -109,6 +113,11 @@ if (!isMainThread && workerData?.asked) {
         if (bad) console.log(`    ${bad.id} asked ${bad.asked}: ${bad.top?.slice(0, 240)}`);
       }
       if (args.get("--log")) writeFileSync(args.get("--log")!, results.map((r) => JSON.stringify(r)).join("\n") + "\n");
+      // What a person sees: "sure", "check these figures", "a guess", or no rule at all.
+      for (const t of ["sure", "check", "guess", "none"]) {
+        const rs = results.filter((r) => (r.trust ?? "none") === t);
+        if (rs.length) console.log(`said ${t.padEnd(5)} ${rs.length}, right ${rs.filter((r) => r.rank === 0).length} (${((100 * rs.filter((r) => r.rank === 0).length) / rs.length).toFixed(1)}%)`);
+      }
       const ok = results.filter((r) => r.rank === 0).length;
       console.log(`right ${ok}/${results.length} (${((100 * ok) / results.length).toFixed(1)}%), questions per task ${(results.reduce((s, r) => s + r.asked, 0) / results.length).toFixed(2)}`);
     });

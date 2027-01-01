@@ -1290,7 +1290,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
       }
       // "What does each dog owe?" with the cancelled walks left out, though nobody said so.
       if (!hits && rest.length === 1 && hint.text)
-        for (const c of list.filter((x) => / [!=]= '/.test(x.expr) && x.cost < 4.5).slice(0, 10)) {
+        for (const c of list.filter((x) => / [!=]= '/.test(x.expr) && x.cost < 4.5 && raw.some((f) => f.column && !f.nums && !f.days && f.expr === x.uses && new Set(f.keys).size <= 4)).slice(0, 10)) {
           if (Date.now() > deadline || hits >= 2) break;
           const g = narrowed(whole, c.bits);
           if (!wantKey.every((k) => g.get(k).length)) continue;
