@@ -263,14 +263,14 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
       let order = orders[0];
       // Groups listed in the order they first appear.
       const byGroup = grouped && (!order || order.cost > 0.3);
-      if (byGroup) order = orders[0] = { cost: 0.3 };
+      if (byGroup) { if (!orders[0]) orders.shift(); orders.unshift((order = { cost: 0.3 })); }
       const make = (pick: number[]) => {
         const cols = columns.map((c, j) => ({ name: c.name, expr: c.options[pick[j]].expr, column: c.options[pick[j]].column }));
         // A number already at work in a column isn't a limit as well.
         const twice = t.where?.said && [...t.where.expr.matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].some((m) => cols.some((c) => new RegExp(`(?<![\\w.])${m[0].replace(".", "\\.")}(?![\\w.])`).test(c.expr))) ? 2.5 : 0;
         const cost = twice + t.cost + (order?.cost ?? loose) + 0.15 * a.cost + columns.reduce((s, c, j) => s + c.options[pick[j]].cost, 0);
         cheapest = Math.min(cheapest, cost);
-        plans.push({ where: t.where?.expr, best: byGroup ? { ...t.best!, byGroup: true } : t.best, distinct: t.distinct || undefined, limit: t.limit, sort: order?.sort, anyOrder: !order, columns: cols, cost });
+        plans.push({ where: t.where?.expr, best: byGroup && !order?.sort ? { ...t.best!, byGroup: true } : t.best, distinct: t.distinct || undefined, limit: t.limit, sort: order?.sort, anyOrder: !order, columns: cols, cost });
       };
       const first = columns.map(() => 0);
       for (order of orders.slice(0, tries.indexOf(t) < 12 ? (o.hint.ties ? 30 : o.hint.order ? 9 : 5) : 1)) make(first);

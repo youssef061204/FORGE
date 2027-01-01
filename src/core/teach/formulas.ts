@@ -435,6 +435,19 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
           if (cols.length <= 7) for (let c = b + 1; c < cols.length; c++) offer([cols[a], cols[b], cols[c]], false);
         }
       }
+      // "Adults 48, children 24, and 5 more by phone."
+      const kindly = features.filter((f) => f.column && !f.nums && !f.days).map((f) => ({ f, kinds: [...new Set(rows.map((r) => f.keys[r]))] })).filter((q) => q.kinds.length > 1 && q.kinds.length < 4 && !q.kinds.includes("") && q.kinds.every((x) => rows.filter((r) => q.f.keys[r] === x).length > 1));
+      for (const { f, kinds } of kindly)
+        for (let a = 0; a < Math.min(7, cols.length); a++)
+          for (let b = a; b < Math.min(7, cols.length); b++) {
+            const set = a === b ? [cols[a]] : [cols[a], cols[b]];
+            if (k < set.length + kinds.length + 2) continue;
+            const cs = rates([...set.map((s) => s.v), ...kinds.map((q) => Float64Array.from(rows, (r) => (f.keys[r] === q ? 1 : 0)))], yv, half);
+            if (!cs || cs.slice(0, set.length).some((c) => c <= 0) || cs.some((c) => weight(c) > (hint.numbers.has(Math.abs(c)) ? 6 : 2))) continue;
+            const extra = cs.slice(set.length);
+            if (new Set(extra).size < 2) continue;
+            check({ expr: `${set.map((s, i) => (cs[i] === 1 ? wrap(s) : `${wrap(s)} * ${cs[i]}`)).join(" + ")} + ${choice(f, kinds, extra)}`, v: Float64Array.from(rows, (r, i) => set.reduce((s, x, q) => s + cs[q] * x.v[i], 0) + extra[kinds.indexOf(f.keys[r])]), cost: 2.4 + f.cost + set.reduce((s, x) => s + x.cost, 0) + cs.reduce((s, c) => s + (c === 0 ? 0.1 : said(c)), 0), simple: false });
+          }
       // "18 an hour, 24 for nights": one rate for each value of a category.
       for (const f of features) {
         if (!f.column || f.nums || f.days) continue;
@@ -609,7 +622,19 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       };
       go(new Array(m).fill(0), [], 0.6, 0);
     }
-    for (const b of best.slice(0, 3)) push(`concat(${b.parts.join(", ")})`, b.cost);
+    for (const b of best.slice(0, 3)) {
+      push(`concat(${b.parts.join(", ")})`, b.cost);
+      for (const f of features) {
+        const v = f.column && !f.nums ? f.values[rows[0]] : null;
+        if (typeof v !== "string" || v.length < 3 || !rows.every((r) => f.values[r] === v) || new Set(f.keys).size < 2) continue;
+        const at = b.parts.findIndex((p) => p.startsWith("'") && p.includes(v));
+        if (at < 0) continue;
+        const text = b.parts[at].slice(1, -1);
+        const k = text.indexOf(v);
+        if (/[\p{L}\p{N}]/u.test((text[k - 1] ?? " ") + (text[k + v.length] ?? " "))) continue;
+        push(`concat(${[...b.parts.slice(0, at), ...(k ? [`'${text.slice(0, k)}'`] : []), f.expr, ...(k + v.length < text.length ? [`'${text.slice(k + v.length)}'`] : []), ...b.parts.slice(at + 1)].join(", ")})`, b.cost - 0.4);
+      }
+    }
   }
 
   /** "Who won": one column when the first figure is bigger, another when the second is. */

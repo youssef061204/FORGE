@@ -156,7 +156,7 @@ export function saidBands(text: string): SaidBand[] | undefined {
       break;
     }
     if (!hit) continue;
-    const words = left.replace(/["'“”‘’]/g, " ").trim().split(/\s+/).filter((w) => w && !/^(is|are|for|if|when|as|means?|a|an|the|it|its|gets?|called|counts?|with|marked|took|takes?|lasted|scored?|has|have|had|labell?ed|then|of|to|in|say|=|-|–)$/i.test(w));
+    const words = left.replace(/["'“”‘’]/g, " ").trim().split(/\s+/).filter((w, i, all) => w && !(w === "a" || (w === "A" && all.length > 1)) && !/^(is|are|for|if|when|as|means?|an|the|it|its|gets?|called|counts?|with|marked|took|takes?|lasted|scored?|has|have|had|labell?ed|then|of|to|in|say|=|-|–)$/i.test(w));
     if (!words.length || words.length > 3) continue;
     found.push({ label: words.join(" "), ...hit });
   }

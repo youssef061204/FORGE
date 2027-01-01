@@ -13,7 +13,7 @@ import type { FileShape, Recipe, Step } from "../recipe/schema";
 import { isRecord, type Json, type Row, type Table } from "../table";
 import { alongRows, datePatterns, cellKey, cellOf, clockGaps, numbersOf, clockFeatures, spelledDates, columnFeatures, derived, pairFeatures, feature, type Feature } from "./features";
 import { atomsFor, has, isCode, type Atom } from "./filters";
-import { DIFFERENT, disagreement, hintFrom, labelLimits, readAgainst, type Hint } from "./hint";
+import { DIFFERENT, disagreement, hintFrom, labelLimits, readAgainst, saidBands, type Hint } from "./hint";
 import { agreeing, type Settled } from "./ask";
 import { choice, nameBonus } from "./formulas";
 import { rates, spoken, weight } from "./solve";
@@ -131,7 +131,7 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
     }
   };
 
-  const views = [...withReadings(baseViews(inputs, schemas, tables), hint.text, schemas, tables), ...sideViews(inputs, want, schemas, tables), ...repeatViews(inputs, want, hint, schemas, tables), ...listViews(inputs, want, schemas, tables)];
+  const views = [...withReadings(baseViews(inputs, schemas, tables), hint.text, schemas, tables), ...sideViews(inputs, want, schemas, tables), ...repeatViews(inputs, want, hint, schemas, tables), ...listViews(inputs, want, schemas, tables), ...rankedViews(inputs, want, hint.text, schemas, tables)];
   const cheapest = () => lessons.reduce((s, l) => Math.min(s, l.cost), Infinity);
   const readings = new Map<View, { raw: Feature[]; all: Feature[] }>();
   const explain = (view: View, quick: boolean, slice: number, only?: "rows") => {
@@ -141,7 +141,7 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
     if (!read) {
       const raw = [...columnFeatures(view.table)];
       raw.push(...clockFeatures(raw, now));
-      readings.set(view, (read = { raw, all: [...raw, ...derived(raw), ...(want.rows >= view.table.rows.length - 1 && want.rows > 1 ? alongRows(raw) : []), ...spelledDates(raw, spelled), ...bands(want, raw)] }));
+      readings.set(view, (read = { raw, all: [...raw, ...derived(raw), ...(want.rows >= view.table.rows.length - 1 && want.rows > 1 ? alongRows(raw) : []), ...spelledDates(raw, spelled), ...bands(want, raw), ...saidGroups(want, raw, hint.text)] }));
     }
     const { raw, all } = read;
     const n = view.table.rows.length;
@@ -210,6 +210,45 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
   }
   lessons.sort((a, b) => a.cost - b.cost);
   return { lessons: lessons.slice(0, options.keep ?? 12), tried, ms: Date.now() - started };
+}
+
+/** "A from 80, B from 65": bands the sentence spells out, for reports with one line for each. */
+function saidGroups(want: Report, raw: Feature[], text: string): Feature[] {
+  const said = saidBands(text);
+  if (!said) return [];
+  const out: Feature[] = [];
+  for (const values of want.values) {
+    const given = new Map(values.map((v) => [norm(String(v ?? "")), String(v ?? "")]));
+    if (given.size < 2 || ![...given.keys()].every((k) => said.some((b) => norm(b.label) === k))) continue;
+    const labels = said.map((b) => given.get(norm(b.label)) ?? b.label);
+    for (const f of raw) {
+      if (!f.nums || f.test) continue;
+      const e = f.column ? `num(${f.expr})` : f.expr;
+      const at = (x: number) => { const i = said.findIndex((b) => b.to !== undefined && (b.op === "<" ? x < b.to : x <= b.to)); return labels[i < 0 ? labels.length - 1 : i]; };
+      const vs = f.nums.map((x) => (x === null ? null : at(x)));
+      if (![...given.values()].every((l) => vs.includes(l))) continue;
+      out.push(feature(`${said.slice(0, -1).map((b, i) => `if(${e} ${b.op} ${b.to}, ${quoteText(labels[i])}, `).join("")}${quoteText(labels.at(-1)!)}${")".repeat(said.length - 1)}`, vs, 1.8 + f.cost * 0.5));
+    }
+  }
+  return out;
+}
+
+/** "The best day", beside a total: with the biggest first, it is simply the first one. */
+function rankedViews(inputs: TeachInput[], want: Report, said: string, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View[] {
+  const out: View[] = [];
+  const words = `${said} ${want.columns.join(" ").replace(/_/g, " ")}`;
+  const down = /\b(best|highest|biggest|largest|most|top|busiest|longest|heaviest|dearest|slowest|latest|newest|greatest|winner|worst|peak|max\w*)\b/i.test(words);
+  const up = /\b(lowest|smallest|fewest|least|cheapest|shortest|fastest|quickest|lightest|earliest|oldest|worst|min\w*)\b/i.test(words);
+  if (!down && !up) return out;
+  for (const i of inputs) {
+    if (want.rows >= i.table.rows.length) continue;
+    for (const f of columnFeatures(i.table).filter((x) => x.column && x.nums && new Set(x.keys).size > 1).slice(0, 7))
+      for (const desc of [...(down ? [true] : []), ...(up ? [false] : [])]) {
+        const v = build({ steps: [{ op: "sort", from: i.slot, by: [`num(${f.expr})${desc ? " desc" : ""}`] }], from: "", cost: (inputs.length - 1) * 2.5 + 1.6, used: new Set([i.slot]) }, schemas, tables);
+        if (v) out.push(v);
+      }
+  }
+  return out;
 }
 
 /** "0-30", "31-60", "60+": the labels say where each band ends, so any number in the file can be sorted into them. */
@@ -383,13 +422,31 @@ function baseViews(inputs: TeachInput[], schemas: Record<string, ReturnType<type
     }
     joins.sort((x, y) => x.cost - y.cost);
     if (joins.length > 1 && joins[0].cost < 2.6 && joins[1].cost < 2.6) joins.splice(1, 0, { on: { ...joins[0].on, ...joins[1].on }, cost: joins[0].cost + 0.8 });
-    for (const j of joins.slice(0, 4))
+    for (const j of joins.slice(0, 4)) {
+      {
+        // What the other file adds up to for each row here: "the last payment of every member".
+        const keys = Object.entries(j.on);
+        const theirs = new Set(right.table.rows.map((r) => keys.map(([, b]) => cellKey(r[b])).join("\u0001")));
+        const mine = new Set(left.table.rows.map((r) => keys.map(([a]) => cellKey(r[a])).join("\u0001")));
+        if (depth === 1 && !left.used.has(right.slot) && theirs.size < right.table.rows.length && mine.size === left.table.rows.length) {
+          const facts: Record<string, string> = { [`${right.slot}_rows`.replace(/\W+/g, "_")]: "count()" };
+          for (const f of columnFeatures(right.table)) {
+            if (!f.column || keys.some(([, b]) => b === f.column)) continue;
+            const id = f.column.replace(/\W+/g, "_");
+            if (f.nums && !isCode(f)) Object.assign(facts, { [`total_${id}`]: `sum(num(${f.expr}))`, [`most_${id}`]: `max(num(${f.expr}))`, [`mean_${id}`]: `mean(num(${f.expr}))` });
+            else if (f.days && !f.values.some((x) => typeof x === "string" && x.includes("/"))) Object.assign(facts, { [`last_${id}`]: `max(${f.expr})`, [`first_${id}`]: `min(${f.expr})` });
+          }
+          const v = build({ steps: [...left.steps, { op: "summarize", from: right.slot, by: keys.map(([, b]) => b), set: facts, as: "groups" }, { op: "join", from: left.from || undefined, with: "groups", on: j.on, kind: "left", as: "with_groups" }], from: "with_groups", cost: left.cost - 1.5 + j.cost + 1, used: new Set([...left.used, right.slot]) }, schemas, tables);
+          if (v) out.push(v);
+        }
+      }
       for (const kind of ["inner", "left", "semi", "anti"] as const) {
         const as = `joined_${depth}`;
         const v = build({ steps: [...left.steps, { op: "join", from: left.from || undefined, with: right.slot, on: j.on, kind, as }], from: as, cost: left.cost - 1.5 * (left.used.has(right.slot) ? 0 : 1) + j.cost + (kind === "inner" ? 0.2 : kind === "left" ? 0 : 0.6), used: new Set([...left.used, right.slot]) }, schemas, tables);
         // When every row matches, inner and left are the same table.
         if (v && !(kind === "inner" && out.some((o) => o.from === as && o.table.rows.length === v.table.rows.length && JSON.stringify(o.steps).replace('"left"', '"inner"') === JSON.stringify(v.steps)))) out.push(v);
       }
+    }
   };
   if (inputs.length > 1) {
     const singles = out.filter((v) => !v.steps.length);
@@ -740,7 +797,10 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
     const e = f.expr;
     aggs.push({ expr: `count_distinct(${e})`, fn: "count_distinct", of: f.column, cost: hint.text && !DIFFERENT.test(hint.text) ? 3.4 : 2.2, run: (rows) => new Set(rows.map((i) => f.keys[i])).size });
     if (f.keys.includes("")) aggs.push({ expr: `sum(if(is_empty(${e}), 0, 1))`, fn: "count", of: f.column, cost: 3, run: (rows) => rows.filter((i) => f.keys[i] !== "").length });
-    if (f.nums) continue;
+    if (f.nums) {
+      if (view.steps.at(-1)?.op === "sort") aggs.push({ expr: `first(${e})`, fn: "first", of: f.column, cost: 2.4, run: (rows) => f.values[rows[0]] ?? null });
+      continue;
+    }
     if (f.days && !f.values.some((v) => typeof v === "string" && v.includes("/"))) {
       const pick = (rows: number[], up: boolean) => rows.map((i) => f.values[i]).filter((v): v is string => typeof v === "string" && v !== "").reduce<string | null>((a, b) => (a === null || (up ? b > a : b < a) ? b : a), null);
       aggs.push({ expr: `max(${e})`, fn: "max", of: f.column, cost: 1.7, run: (rows) => pick(rows, true) }, { expr: `min(${e})`, fn: "min", of: f.column, cost: 1.8, run: (rows) => pick(rows, false) });
@@ -902,7 +962,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
           for (const p of found) out.push({ cost: keyCost + p.cost + (where?.cost ?? 0), anyOrder: !!p.anyOrder, steps: (format) => groupSteps(p, view, want, format, js, keys, names, where?.expr) });
           return found.length > 0;
         };
-        if (open.length && open.length < rest.length) early = emit(explainRows(want, [...local], order.length, { hint, forced: new Map(js.map((j, d) => [j, local[d]])), grouped: true, keep: 8, deadline, quick: true }).filter((p) => p.cost < want.columns.length * 4 && !open.some((j) => /\bif\(|running_total|previous\(/.test(p.columns[j].expr))));
+        if (open.length && open.length < rest.length) early = emit(explainRows(want, [...local], order.length, { hint, forced: new Map(js.map((j, d) => [j, local[d]])), grouped: true, keep: 8, deadline, quick: true }).filter((p) => p.cost < want.columns.length * 4 && !open.some((j) => /\bif\(|running_total|previous\(/.test(p.columns[j].expr) || [...p.columns[j].expr.matchAll(/round\(.*[*\/] (\d+(?:\.\d+)?)/g)].some((m) => ![100, 60, 1000, 24].includes(Number(m[1])) && !hint.numbers.has(Number(m[1]))))));
         // "How many of those are high priority": a figure the sentence ties to a value may match a plain count by luck.
         const spoken = (hint.values?.size && rest.length > 1) || want.rows === 1 ? rest.filter((j) => !direct.get(j)!.some((a) => nameBonus(want.columns[j], a.of) < 0 || a.cost < 1.3)) : open;
         const look = early ? spoken.filter((j) => !open.includes(j)) : spoken;
@@ -982,6 +1042,13 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
           const g = narrowed(whole, c.bits);
           if (wantKey.every((k) => g.get(k).length) && rest.every((j) => aggs.some((a) => matches(a, g, j)))) attempt(c);
         }
+      // "Still in date": said, though nothing in this file was past it.
+      if (plainFit && rest.length && /\b(still|current\w*|in date|valid|upcoming|not expired|past|overdue|expired|so far|future|active)\b/i.test(hint.text))
+        for (const f of raw.filter((x) => /^days_until\(/.test(x.expr) && x.nums))
+          for (const [op, g] of [[">=", (x: number) => x >= 0], ["<", (x: number) => x < 0]] as const) {
+            if (Date.now() > deadline || !f.nums!.every((x) => x !== null && g(x))) continue;
+            attempt({ expr: `${f.expr} ${op} 0`, bits: new Uint32Array((n + 31) >> 5).fill(0xffffffff), cost: 1.2, uses: f.expr }, true);
+          }
       // A group missing from the report may have had no rows left: "deals won or lost", for someone with only open ones.
       if (plainFit && rest.length && whole.size > want.rows) {
         const wanted = new Set(wantKey);
