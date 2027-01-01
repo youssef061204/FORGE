@@ -90,9 +90,10 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
     if (j >= 0) full.keys[j][options.unsure.row] = UNSURE;
   }
   // 1, 2, 3 … down the page is a position, not something read from the file.
-  const places = full.columns.filter((c, j) => full.rows > 2 && full.columns.length > 1 && full.keys[j].every((k, i) => k === `#${i + 1}`) && (/rank|position|place|^(no|nr|number|#)$/i.test(c) || !inputs.some((i) => i.table.columns.some((d) => i.table.rows.slice(0, full.rows).every((r, n) => cellKey(r[d]) === `#${n + 1}`)))));
+  const places = full.columns.filter((c, j) => full.rows > 2 && full.columns.length > 1 && full.keys[j].every((k, i) => k === `#${i + 1}`) && !inputs.some((i) => i.table.columns.includes(c)) && (/rank|position|place|^(no|nr|number|#)$/i.test(c) || !inputs.some((i) => i.table.columns.some((d) => i.table.rows.slice(0, full.rows).every((r, n) => cellKey(r[d]) === `#${n + 1}`)))));
   // "Total, 41, 1,209.50" at the bottom comes from the lines above it, not from the file.
   const total = report.format === "csv" || report.format === "tsv" ? totalStep(shape.table) : undefined;
+  const rough = total && "step" in total ? total.rough : [];
   const ending: Step[] = total && "step" in total ? [total.step] : [];
   const want = places.length || ending.length ? reportOf({ columns: shape.table.columns.filter((c) => !places.includes(c)), rows: ending.length ? shape.table.rows.slice(0, -1) : shape.table.rows }) : full;
   const before = options.original && { want: reportOf(readReport(options.original.report, asRow).table), tables: Object.fromEntries(options.original.inputs.map((i) => [i.slot, i.table])) };
@@ -114,6 +115,12 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
       steps: [...rounded(trim([...view.steps, ...steps]), hint), ...(places.length ? [{ op: "derive" as const, set: Object.fromEntries(places.map((c) => [c, "row_number()"])) }] : []), ...ending],
       outputs: [{ kind: "file", name: report.name, format: report.format, columns: shape.table.columns, ...(shape.shape ? { shape: shape.shape } : {}) }],
     };
+    // The total was added up from the exact figures, so they are rounded after it.
+    if (rough.length) {
+      const at = recipe.steps.lastIndexOf(ending[0]);
+      const steps = recipe.steps.map((s, i) => (i < at && (s.op === "derive" || s.op === "summarize") ? { ...s, set: Object.fromEntries(Object.entries(s.set).map(([k, e]) => [k, rough.some((r) => r.column === k) ? (/^round\((.*), \d+\)$/.exec(e)?.[1] ?? e) : e])) } : s));
+      recipe.steps = [...steps.slice(0, at + 1), { op: "derive", set: Object.fromEntries(rough.map((r) => [r.column, `round(num(${printName(r.column)}), ${r.places})`])) }, ...steps.slice(at + 1)];
+    }
     const key = JSON.stringify(recipe);
     if (seen.has(key)) return;
     seen.add(key);
@@ -124,7 +131,7 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
     }
   };
 
-  const views = [...withReadings(baseViews(inputs, schemas, tables), schemas, tables), ...sideViews(inputs, want, schemas, tables), ...repeatViews(inputs, want, hint, schemas, tables)];
+  const views = [...withReadings(baseViews(inputs, schemas, tables), hint.text, schemas, tables), ...sideViews(inputs, want, schemas, tables), ...repeatViews(inputs, want, hint, schemas, tables), ...listViews(inputs, want, schemas, tables)];
   const cheapest = () => lessons.reduce((s, l) => Math.min(s, l.cost), Infinity);
   const readings = new Map<View, { raw: Feature[]; all: Feature[] }>();
   const explain = (view: View, quick: boolean, slice: number, only?: "rows") => {
@@ -160,6 +167,8 @@ function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOpt
   views.sort((a, b) => size(a) - size(b));
   for (const [quick, slice, enough] of [[true, Math.max(250, budget / 14), Infinity], [true, budget / 3, 14], [false, budget / 2, 14]] as const) {
     if (cheapest() <= enough && enough < Infinity) break;
+    // The file as it stands gets a proper look, labels and all, before the far-fetched ways of reading it.
+    if (enough < Infinity && quick && !lessons.length) for (const v of views.slice(0, 2)) if (v.cost <= views[0].cost + 1) explain(v, false, budget / 5);
     for (const v of views) {
       if (Date.now() > deadline || v.cost > cheapest() + 2) break;
       if (enough === Infinity && v.cost > views[0].cost + 5) break;
@@ -392,7 +401,7 @@ function baseViews(inputs: TeachInput[], schemas: Record<string, ReturnType<type
 }
 
 /** The same tables with dates such as 31/03/2026 read, and log lines taken apart. */
-function withReadings(views: View[], schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View[] {
+function withReadings(views: View[], said: string, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View[] {
   return views.flatMap((v) => {
     const out = [v];
     if (views.length > 12 && v.steps.length > 1) return out;
@@ -410,7 +419,7 @@ function withReadings(views: View[], schemas: Record<string, ReturnType<typeof s
     for (const f of spans) {
       const [, unit, a, b] = /^(days|minutes)_between\((.*), (.*)\)$/.exec(f.expr)!;
       const name = `${unit}_from_${a}_to_${b}`.replace(/`/g, "").replace(/\W+/g, "_");
-      for (const [n, e, more] of [[name, f.expr, 0], ...(unit === "days" ? [[`${name}_inclusive`, `${f.expr} + 1`, 0.4]] : [[name.replace("minutes", "hours"), `${f.expr} / 60`, 0.2]])] as [string, string, number][]) {
+      for (const [n, e, more] of [[name, f.expr, 0], ...(unit === "days" && /\b(both|inclusive|includ\w+|counting|first and (?:the )?last)\b/i.test(said) ? [[`${name}_inclusive`, `${f.expr} + 1`, 0.4]] : unit === "minutes" ? [[name.replace("minutes", "hours"), `${f.expr} / 60`, 0.2]] : [])] as [string, string, number][]) {
         const w = build({ steps: [...v.steps, { op: "derive", from, set: { [n]: e } }], from: "", cost: v.cost + 1.4 + more, used: v.used }, schemas, tables);
         if (w) out.push(w);
       }
@@ -505,6 +514,29 @@ function sideViews(inputs: TeachInput[], want: Report, schemas: Record<string, R
 }
 
 /** One row for each date something repeats on, when the report is longer than the file. */
+/** "maths, piano": the different values of one column for each value of another, each named once. */
+function listViews(inputs: TeachInput[], want: Report, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View[] {
+  const out: View[] = [];
+  const lists = want.values.filter((vs) => vs.some((v) => typeof v === "string" && /[,;] ?\S/.test(v)) && vs.every((v) => v === null || typeof v === "string"));
+  for (const i of inputs) {
+    const kinds = new Map(i.table.columns.map((c) => [c, new Set(i.table.rows.map((r) => cellKey(r[c] ?? null)))]));
+    for (const vs of lists) {
+      const parts = new Set(vs.flatMap((v) => String(v ?? "").split(/[,;] ?/)).filter(Boolean));
+      for (const [c, has] of kinds) {
+        if (has.size > 30 || ![...parts].every((p) => has.has(p))) continue;
+        for (const [k, names] of kinds) {
+          if (k === c || out.length >= 6 || !want.keys.some((ks) => ks.every((x) => names.has(x)) && new Set(ks).size === want.rows)) continue;
+          for (const sorted of [true, false]) {
+            const v = build({ steps: [{ op: "dedupe", from: i.slot, by: [k, c], keep: "first" }, ...(sorted ? [{ op: "sort" as const, by: [c] }] : [])], from: "", cost: 1.5 + (sorted ? 0 : 0.2), used: new Set([i.slot]) }, schemas, tables);
+            if (v) out.push(v);
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
 function repeatViews(inputs: TeachInput[], want: Report, hint: Hint, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View[] {
   const out: View[] = [];
   const dates = want.values.flat().filter((v): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v));
@@ -864,13 +896,21 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
           return f;
         };
         for (const j of rest) for (const a of direct.get(j)!) addAgg(a, aggCost(a, want.columns[j]));
+        // Some figures are plain totals, and the rest may simply be worked out from those.
+        let early = false;
+        const emit = (found: RowPlan[]) => {
+          for (const p of found) out.push({ cost: keyCost + p.cost + (where?.cost ?? 0), anyOrder: !!p.anyOrder, steps: (format) => groupSteps(p, view, want, format, js, keys, names, where?.expr) });
+          return found.length > 0;
+        };
+        if (open.length && open.length < rest.length) early = emit(explainRows(want, [...local], order.length, { hint, forced: new Map(js.map((j, d) => [j, local[d]])), grouped: true, keep: 8, deadline, quick: true }).filter((p) => p.cost < want.columns.length * 4 && !open.some((j) => /\bif\(|running_total|previous\(/.test(p.columns[j].expr))));
         // "How many of those are high priority": a figure the sentence ties to a value may match a plain count by luck.
         const spoken = (hint.values?.size && rest.length > 1) || want.rows === 1 ? rest.filter((j) => !direct.get(j)!.some((a) => nameBonus(want.columns[j], a.of) < 0 || a.cost < 1.3)) : open;
-        if (spoken.length) {
+        const look = early ? spoken.filter((j) => !open.includes(j)) : spoken;
+        if (look.length) {
           // Totals of only some rows, one column at a time: "paid", "late".
           const still: number[] = [];
           let common: Atom[] | undefined;
-          for (const j of spoken) {
+          for (const j of look) {
             const hits: { agg: Agg; cost: number; cond?: Atom }[] = [];
             const asked = norm(want.columns[j]);
             const D = digitsOf(j);
@@ -914,10 +954,16 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
           if (common?.length && open.length) for (const c of common.slice(0, 2)) both.push(where ? { expr: `${where.expr} and ${c.expr}`, bits: where.bits.map((x, i) => x & c.bits[i]), cost: where.cost + c.cost + 0.8, uses: where.uses } : c);
           if (still.length) for (const a of aggs.filter((x) => x.cost < 3.2 && x.fn !== "list").slice(0, 40)) addAgg(a, a.cost + 0.4);
         }
+        // Bands are listed from the lowest up, whatever their names sort like.
+        keys.forEach((f) => {
+          const of = /^if\((.+?) <=? /.exec(f.expr)?.[1];
+          const low = of && aggs.find((a) => a.expr === `min(${of})`);
+          if (low) addAgg(low, 1.4);
+        });
         // Groups left out of the report may depend on a count or a total.
         if (order.length > want.rows) for (const a of aggs.filter((x) => x.cost < 2.4 && x.fn !== "list" && x.fn !== "first" && x.fn !== "last").slice(0, 16)) addAgg(a, a.cost + 0.5);
         const forced = new Map(js.map((j, d) => [j, local[d]]));
-        const plans = explainRows(want, [...local, ...derived(local.slice(0, js.length), 20).filter((f) => f.cost < 2.4), ...(open.length && order.length === want.rows && want.rows > 2 ? alongRows(local.slice(js.length, js.length + 14)) : [])], order.length, { hint, forced, grouped: true, keep: 14, deadline, quick, filterFeatures: local });
+        const plans = explainRows(want, [...local, ...derived(local.slice(0, js.length), 20).filter((f) => f.cost < 2.4), ...(open.length && order.length === want.rows && want.rows > 2 ? alongRows(local.slice(js.length, js.length + 14)).map((f) => { const base = local.find((l) => l.column?.startsWith("zq") && f.expr.includes(l.column)); return base ? Object.assign(Object.create(f) as Feature, { cost: f.cost + Math.max(0, base.cost - 1) }) : f; }) : [])], order.length, { hint, forced, grouped: true, keep: 14, deadline, quick, filterFeatures: local });
         for (const p of plans) {
           const cost = keyCost + p.cost + (where?.cost ?? 0);
           out.push({
@@ -926,7 +972,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
             steps: (format) => groupSteps(p, view, want, format, js, keys, names, where?.expr),
           });
         }
-        return plans.length > 0;
+        return plans.length > 0 || early;
       };
       const plainFit = attempt(undefined);
       // "Only closed tickets count" can leave every figure as it was, yet matter next month.

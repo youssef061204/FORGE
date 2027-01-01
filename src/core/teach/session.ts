@@ -27,7 +27,9 @@ const KEEP = 60;
 export const schemasOf = (inputs: TeachInput[]): InputSchemas => Object.fromEntries(inputs.map((i) => [i.slot, schemaOf(profileTable(i.table))]));
 
 export function begin(inputs: TeachInput[], report: TeachReport, o: { hint?: string; now?: string } = {}): Session {
-  const r = learn(inputs, report, { ...o, keep: KEEP });
+  let r = learn(inputs, report, { ...o, keep: KEEP });
+  // Nothing yet: a harder report is worth a longer look before giving up.
+  if (!r.lessons.length) r = learn(inputs, report, { ...o, keep: KEEP, budgetMs: 24000 });
   const s: Session = { inputs, report, ...o, lessons: r.lessons, settled: [], grown: { inputs, report }, asked: 0, ms: r.ms };
   return { ...s, question: ask(s) };
 }

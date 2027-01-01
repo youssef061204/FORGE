@@ -8,7 +8,7 @@ import { profileTable, schemaOf } from "../profile";
 import { compileRecipe, runPlan } from "../recipe/engine";
 import { printName } from "../recipe/expr";
 import { roundTo } from "../recipe/functions";
-import { cellKey, feature, type Feature } from "./features";
+import { cellKey, feature, pairFeatures, type Feature } from "./features";
 import { atomsFor, learnFilter, type Atom, type Target } from "./filters";
 import { saidBands, type Hint } from "./hint";
 import { formulasFor, nameBonus, type Formula } from "./formulas";
@@ -344,6 +344,9 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
   // A table already in date order needs no sort; a grouped table in A–Z order probably was sorted.
   // Counts and totals often tie; the group's own name then decides, but only a question can tell.
   const tie = (k: Key) => (!grouped || ties || !k.expr.endsWith(" desc") ? [] : keys.filter((b) => b.expr === "\u00000" && k.expr !== "\u00000 desc" && k.cmp.every((c, i) => i === 0 || c < 0 || b.cmp[i] <= 0)).map((b) => ({ sort: [k.expr, b.expr], cost: k.cost + 0.9 })));
+  // "Month and subject": groups with two names are listed by the first, then the second.
+  const [k0, k1] = ["\u00000", "\u00001"].map((e) => keys.find((k) => k.expr === e));
+  if (grouped && !ties && !told && k0 && k1 && k0.cmp.some((c, i) => i > 0 && c === 0) && k0.cmp.every((c, i) => i === 0 || c < 0 || (c === 0 && k1.cmp[i] < 0))) return [{ sort: [k0.expr, k1.expr], cost: 0.3 }, { sort: [k0.expr], cost: 0.9 }, ...(natural ? [{ cost: 1 }] : [])];
   if (natural) {
     const strict = single.filter((k) => k.cmp.filter((c, i) => i > 0 && c < 0).length >= Math.max(1, (rows.length - 1) * 0.5));
     const few = 2 / rows.length;
@@ -351,8 +354,8 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
     // Weeks and months are listed in order on purpose.
     const dated = grouped && strict.find((k) => /^\u0000\d+$/.test(k.expr) && report.keys[Number(k.expr.slice(1))].every((v) => /^\d{4}-\d{2}/.test(v)));
     if (dated) return [{ sort: [dated.expr], cost: 0.3 }, { cost: 0.6 }];
-    const sorts = strict.map((k) => ({ sort: [k.expr], cost: (grouped ? 0.4 : 1.2 + few) + k.cost - 1.1 }));
-    return grouped && sorts.length ? [...sorts, { cost: 0.9 }] : [{ cost: 0 }, ...sorts];
+    const sorts = strict.map((k) => ({ sort: [k.expr], cost: (grouped && (rows.length >= 4 || k.expr === "\u00000") ? 0.4 : 1.2 + few) + k.cost - 1.1 }));
+    return grouped && sorts.length ? [...sorts, { cost: rows.length >= 4 ? 0.9 : 0.7 }].sort((a, b) => a.cost - b.cost) : [{ cost: 0 }, ...sorts];
   }
   // "Most first" may hold with ties that only a second key puts in order.
   const tied = told && single.length ? keys.filter((k) => k.cmp.every((c) => c <= 0) && !single.some((s) => s.expr === k.expr)).slice(0, 4).flatMap((a) => keys.filter((b) => b.expr.replace(/ desc$/, "") !== a.expr.replace(/ desc$/, "") && a.cmp.every((c, i) => i === 0 || c < 0 || b.cmp[i] < 0 || (b.cmp[i] === 0 && steady(i)))).slice(0, 3).map((b) => ({ sort: [a.expr, b.expr], cost: a.cost + 0.2 + b.cost * 0.3 }))) : [];
@@ -412,6 +415,8 @@ const kindsOf = (f: Feature) => variety.get(f) ?? (variety.set(f, new Set(f.keys
 function bestRows(a: Alignment, features: Feature[], n: number, filterFeatures: Feature[], hint: Hint, late: () => boolean) {
   const out: { bits: Uint8Array; best: { by: string[]; sort: string; byGroup?: boolean; n?: number }; firsts: number[]; where?: Atom; distinct: boolean; cost: number }[] = [];
   const plain = features.filter((f) => f.column).slice(0, 20);
+  // The heaviest load net of its truck: best by a figure worked out from two columns.
+  const worked = pairFeatures(plain).slice(0, 30);
   const groups: Feature[][] = [...plain.map((f) => [f]), ...plain.slice(0, 7).flatMap((f, i) => plain.slice(i + 1, 7).map((g) => [f, g]))];
   const loose: Target = { n, classOf: a.classOf, need: a.need, distinct: false };
   const wheres: (Atom | undefined)[] = [undefined, ...atomsFor(filterFeatures.filter((f) => f.column), loose, hint).filter((x) => x.cost < 4.5).slice(0, 40)];
@@ -430,7 +435,7 @@ function bestRows(a: Alignment, features: Feature[], n: number, filterFeatures: 
         ids.get(k)!.push(i);
       }
       if (ids.size !== a.reportClass.length || ids.size === n) continue;
-      for (const s of plain) {
+      for (const s of out.length ? plain : [...plain, ...worked]) {
         if (g.includes(s)) continue;
         const v: (number | string | null)[] = s.nums ?? (s.days && !s.values.some((x) => typeof x === "string" && x.trim().length > 10) ? s.days : s.values.map((x) => (x === null || x === "" ? null : String(x))));
         for (const desc of [true, false]) {
@@ -450,8 +455,8 @@ function bestRows(a: Alignment, features: Feature[], n: number, filterFeatures: 
             firsts[b] = rows[0];
           }
           if (!fine || count.some((c, i) => c !== a.need[i])) continue;
-          const e = s.nums ? `num(${s.expr})` : s.values.some((x) => typeof x === "string" && /^\d+\/\d+\/\d{4}$/.test(x)) ? `date(${s.expr})` : s.expr;
-          out.push({ bits, firsts, best: { by: g.map((f) => f.expr), sort: desc ? `${e} desc` : e }, where, distinct: false, cost: 4 + g.length * 0.8 + (desc ? 0 : 0.4) + (s.nums || s.days ? 0 : 1) + (where?.cost ?? 0) });
+          const e = !s.column ? s.expr : s.nums ? `num(${s.expr})` : s.values.some((x) => typeof x === "string" && /^\d+\/\d+\/\d{4}$/.test(x)) ? `date(${s.expr})` : s.expr;
+          out.push({ bits, firsts, best: { by: g.map((f) => f.expr), sort: desc ? `${e} desc` : e }, where, distinct: false, cost: 4 + g.length * 0.8 + (desc ? 0 : 0.4) + (s.nums || s.days ? 0 : 1) + (s.column ? 0 : 1.2) + (where?.cost ?? 0) });
         }
       }
     }

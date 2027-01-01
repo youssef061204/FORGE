@@ -58,7 +58,7 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
   if (today !== null) for (const n of [0, ...marks]) if (Number.isInteger(n) && Math.abs(n) < 400) dayMarks.add(today + n), dayMarks.add(today - n);
 
   // A code that is looked up in another file keeps to codes that exist.
-  const looked = new Set(lessons.flatMap((l) => l.recipe.steps.flatMap((s) => (s.op === "join" ? (Array.isArray(s.on) ? s.on : Object.entries(s.on).flat()) : []))));
+  const looked = new Set(lessons.flatMap((l) => l.recipe.steps.flatMap((s) => (s.op === "join" && l.recipe.inputs.some((i) => i.slot === s.with || i.slot === s.from) && !l.recipe.steps.some((x) => x.op === "summarize" && x.as === s.with) ? (Array.isArray(s.on) ? s.on : Object.entries(s.on).flat()) : []))));
   const fresher = new Set<string>();
   // A new name among the groups shows whether they are listed from A to Z or as they come.
   const grouping = new Set(lessons.flatMap((l) => l.recipe.steps.flatMap((s) => (s.op === "summarize" ? (s.by ?? []) : []))).map((c) => c.replace(/`/g, "")));
@@ -150,7 +150,8 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
     }
     if (gaps.length && k % 3 === 0) {
       const g = pick(gaps);
-      const v = later(row[g.a], (pick([...marks].filter((m) => m >= 0 && m < 1000)) + pick([0, 0, 0, 1, -1])) * g.unit);
+      const near = [...marks].filter((m) => m >= 0 && m < 1000);
+      const v = !near.length ? null : later(row[g.a], (pick(near) + pick([0, 0, 0, 1, -1])) * g.unit);
       if (v !== null) row[g.b] = v;
     }
     if (inOrder.some(([a, b]) => !before(a, b, row))) continue;

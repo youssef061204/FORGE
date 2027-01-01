@@ -84,6 +84,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
   }
   const ys = numbersOf(target);
   if (!ys) said();
+  picked();
   const mapped = features.map((f) => ({ f, nums: f.nums, days: f.days }));
   if (ys && ys.some((y) => y !== null)) numeric(ys);
   const yd = daysOf(target);
@@ -576,7 +577,62 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
         }
     }
     walk(new Array(m).fill(0), [], 0.6, 0);
+    // "45 min, 18.00": a figure in the middle of the text that has to be worked out.
+    if (!best.length && !quick && m > 2) {
+      const tried = new Map<string, Formula | undefined>();
+      const number = (at: number[]): { f: Formula; sizes: number[]; expr: string } | undefined => {
+        const ns = want.map((w, i) => /^-?\d+(?:\.\d+)?(?![\d.]*\d)/.exec(w.slice(at[i]))?.[0]);
+        if (ns.some((x) => !x) || new Set(ns).size < 2) return undefined;
+        const id = at.join();
+        if (!tried.has(id)) {
+          if (tried.size > 6) return undefined;
+          tried.set(id, formulasFor(name, ns as string[], features, rows, hint, 1, true).filter((f) => f.cost < 9 && !/^if\(.*'/.test(f.expr))[0]);
+        }
+        const f = tried.get(id);
+        const places = new Set(ns.map((x) => x!.split(".")[1]?.length ?? 0));
+        const bare = f && (/^round\((.*), \d+\)$/.exec(f.expr)?.[1] ?? f.expr);
+        return f && { f, sizes: ns.map((x) => x!.length), expr: places.size === 1 && !places.has(0) ? `fixed(${bare}, ${[...places][0]})` : f.expr };
+      };
+      budget = 6000;
+      const go = (at: number[], acc: string[], cost: number, used: number) => {
+        if (--budget < 0 || acc.length > 13 || best.length) return;
+        if (at.every((p, i) => p === want[i].length)) { if (used && acc.length > 1) best.push({ parts: acc, cost }); return; }
+        for (const p of parts) if (p.t.every((t, i) => t !== "" && want[i].startsWith(t, at[i]))) go(at.map((x, i) => x + p.t[i].length), [...acc, p.f.expr], cost + p.f.cost + 0.4, used + 1);
+        if (!acc.length || acc.at(-1)!.startsWith("'")) {
+          const hit = number(at);
+          if (hit) go(at.map((x, i) => x + hit.sizes[i]), [...acc, hit.expr], cost + hit.f.cost + 0.4, used + 1);
+        }
+        if (acc.length && acc.at(-1)!.startsWith("'")) return;
+        let n = 0;
+        while (n < 40 && at[0] + n < want[0].length && want.every((w, i) => w[at[i] + n] === want[0][at[0] + n])) n++;
+        for (let k = n; k > 0 && k > n - 4; k--) go(at.map((x) => x + k), [...acc, quoteText(want[0].slice(at[0], at[0] + k))], cost + 1 + 0.06 * k, used);
+      };
+      go(new Array(m).fill(0), [], 0.6, 0);
+    }
     for (const b of best.slice(0, 3)) push(`concat(${b.parts.join(", ")})`, b.cost);
+  }
+
+  /** "Who won": one column when the first figure is bigger, another when the second is. */
+  function picked() {
+    if (found.length || m < 4) return;
+    const nums = features.filter((f) => f.column && f.nums && rows.every((r) => f.nums![r] !== null)).slice(0, 8);
+    const from = features.filter((f) => f.column).slice(0, 20);
+    const pick = (at: number[]): { expr: string; cost: number } | undefined => {
+      if (!at.length) return { expr: "", cost: 0 };
+      if (at.length > 1 && new Set(at.map((i) => keys[i])).size === 1) { const v = target[at[0]]; return { expr: v === null || v === "" ? "null" : keys[at[0]].startsWith("#") ? keys[at[0]].slice(1) : quoteText(String(v)), cost: 0.8 }; }
+      const f = from.find((x) => at.every((i) => x.keys[rows[i]] === keys[i]));
+      return f && { expr: f.expr, cost: 0.8 };
+    };
+    for (let a = 0; a < nums.length; a++)
+      for (let b = a + 1; b < nums.length; b++) {
+        const [x, y] = [nums[a], nums[b]];
+        const [more, less, level] = [1, -1, 0].map((s) => rows.map((_, i) => i).filter((i) => Math.sign(x.nums![rows[i]]! - y.nums![rows[i]]!) === s));
+        if (more.length < 2 || less.length < 2) continue;
+        const [p, q, e] = [pick(more), pick(less), pick(level)];
+        if (!p || !q || !e || p.expr === q.expr || (/^'/.test(p.expr) && /^'/.test(q.expr)) || (!/^[a-z_`]/i.test(p.expr) && !/^[a-z_`]/i.test(q.expr))) continue;
+        const [l, r] = [`num(${x.expr})`, `num(${y.expr})`];
+        push(e.expr ? `if(${l} > ${r}, ${p.expr}, if(${l} < ${r}, ${q.expr}, ${e.expr}))` : `if(${l} >= ${r}, ${p.expr}, ${q.expr})`, 3.2 + p.cost + q.cost + e.cost);
+      }
   }
 
   /** Labels the sentence spells out, even one no row has earned yet. */

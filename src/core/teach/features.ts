@@ -313,7 +313,15 @@ export function clockFeatures(base: Feature[], now: string | undefined): Feature
   const since = dates.map((f) => feature(`days_between(${f.expr}, today())`, f.days!.map((d) => (d === null ? null : today - d)), 2.35));
   const ages = dates.map((f) => feature(`floor(days_between(${f.expr}, today()) / 365.25)`, f.days!.map((d) => (d === null ? null : Math.floor((today - d) / 365.25))), 3.2));
   const months = dates.map((f) => feature(`months_between(${f.expr}, today())`, f.days!.map((d) => (d === null ? null : wholeMonths(d, today))), 3.1));
-  return [...since, ...ages, ...months, ...birthdays, ...dates.map((f) => feature(`days_until(${f.expr})`, f.days!.map((d) => (d === null ? null : d - today)), 2.3)), ...same, ...before];
+  // "Outlived its life in years": a date plus a length held in another column, already past.
+  const spans = base.filter((f) => f.column && f.nums && /year|yr|month|day|week|term|life/i.test(f.column) && f.nums.every((x) => x === null || (Number.isInteger(x) && x >= 0 && x < 1200))).slice(0, 4);
+  const ends = dates.slice(0, 4).flatMap((f) => spans.flatMap((s) => {
+    const day = /day/i.test(s.column!), week = /week/i.test(s.column!), month = /month/i.test(s.column!);
+    const e = day ? `add_days(${f.expr}, ${s.expr})` : week ? `add_days(${f.expr}, ${s.expr} * 7)` : `add_months(${f.expr}, ${month ? s.expr : `${s.expr} * 12`})`;
+    const at = f.days!.map((d, i) => { const n = s.nums![i]; return d === null || n === null ? null : day ? d + n : week ? d + n * 7 : toDay(SCALARS.add_months.run!([dayText(d), month ? n : n * 12], { now }) as string); });
+    return [yes(feature(`${e} < today()`, at.map((x) => x !== null && x < today), 2.4)), yes(feature(`${e} >= today()`, at.map((x) => x !== null && x >= today), 2.6))];
+  }));
+  return [...ends, ...since, ...ages, ...months, ...birthdays, ...dates.map((f) => feature(`days_until(${f.expr})`, f.days!.map((d) => (d === null ? null : d - today)), 2.3)), ...same, ...before];
 }
 
 /** Minutes from one column of bare times to another, past midnight when it ends earlier. */

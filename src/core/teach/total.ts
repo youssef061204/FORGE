@@ -18,19 +18,20 @@ export function beforeTotal(t: Table): { body: Table; label: string } | undefine
 }
 
 /** The step that works the line out from the lines above it, or the first column where that can't be done. */
-export function totalStep(t: Table): { step: Step } | { stuck: string; gives: number } | undefined {
+export function totalStep(t: Table): { step: Step; /** columns whose total was added up before the figures were rounded */ rough: { column: string; places: number }[] } | { stuck: string; gives: number } | undefined {
   const cut = beforeTotal(t);
   if (!cut) return undefined;
   const last = t.rows.at(-1)!;
   const num = (k: string) => (k.startsWith("#") ? Number(k.slice(1)) : undefined);
   const col = (c: string) => cut.body.rows.map((r) => num(cellKey(r[c] ?? null)) ?? 0);
   const add = (c: string) => col(c).reduce((a, b) => a + b, 0);
+  const rough: { column: string; places: number }[] = [];
   const set: Record<string, string> = { [cut.label]: quoteText(String(last[cut.label])) };
   const numeric = t.columns.filter((c) => cut.body.rows.some((r) => num(cellKey(r[c] ?? null)) !== undefined));
   for (const c of t.columns) {
     const said = num(cellKey(last[c] ?? null));
     if (said === undefined) continue;
-    const D = Math.max(0, ...cut.body.rows.concat(last).map((r) => /\.(\d+)\D*$/.exec(String(r[c] ?? ""))?.[1].length ?? 0));
+    const D = Math.max(0, ...cut.body.rows.concat(last).map((r) => /\.(\d+)\D*$/.exec(typeof r[c] === "number" ? String(Number((r[c] as number).toPrecision(12))) : String(r[c] ?? ""))?.[1].length ?? 0));
     const is = (x: number) => roundTo(x, D) === said;
     const e = (x: string) => `num(${printName(x)})`;
     const round = (x: string) => (D ? `round(${x}, ${D})` : `round(${x})`);
@@ -42,8 +43,11 @@ export function totalStep(t: Table): { step: Step } | { stuck: string; gives: nu
       if (over) set[c] = round(`sum(${e(over.a)}) / sum(${e(over.b)})${over.k > 1 ? " * 100" : ""}`);
       else if (is(add(c) / n)) set[c] = round(`mean(${e(c)})`);
       else if (said === Math.max(...col(c))) set[c] = `max(${e(c)})`;
-      else return { stuck: c, gives: roundTo(add(c), D) };
+      else if (D && n > 1 && Math.abs(said - add(c)) <= 0.5 * 10 ** -D * (n + 1)) {
+        set[c] = `sum(${e(c)})`;
+        rough.push({ column: c, places: D });
+      } else return { stuck: c, gives: roundTo(add(c), D) };
     }
   }
-  return { step: { op: "total", set } };
+  return { step: { op: "total", set }, rough };
 }
