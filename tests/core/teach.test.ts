@@ -46,6 +46,33 @@ describe("what the language gained", () => {
   });
 });
 
+describe("what the language gained later", () => {
+  it("counts whole months, and not one that isn't over", () => {
+    expect(both([{ op: "derive", set: { months: "months_between(joined, left)" } }], "joined,left\n2026-01-31,2026-02-28\n2026-01-15,2026-04-14\n2026-01-15,2026-04-15\n")).toMatch(/2026-04-14,2\n2026-01-15,2026-04-15,3\n$/);
+  });
+});
+
+/** Teaches from one month and runs the rule on another, without answering anything. */
+function next(files: { name: string; text: string }[], text: string, hint: string, later: { name: string; text: string }[]): string {
+  const s = begin(inputs(files), report(text), { now, hint });
+  expect(s.lessons.length).toBeGreaterThan(0);
+  return makeReport(s.lessons[0].recipe, inputs(later), now).text;
+}
+
+describe("reading the sentence", () => {
+  it("counts by grades the sentence spells out, one of them a single letter", () => {
+    const marks = (xs: number[]) => [{ name: "exams.csv", text: `candidate,mark\n${xs.map((x, i) => `${501 + i},${x}`).join("\n")}\n` }];
+    const out = next(marks([82, 66, 51, 30, 91, 70, 55, 41, 64, 79]), "grade,candidates\nA,2\nB,3\nC,3\nD,2\n", "Number of candidates with each grade: A from 80, B from 65, C from 50, D below.", marks([80, 79, 65, 64, 50, 49, 10]));
+    expect(out).toBe("grade,candidates\nA,1\nB,2\nC,2\nD,2\n");
+  });
+  it("gives the last payment of everyone, even two people with one name", () => {
+    const people = { name: "people.csv", text: "id,name\n1,Ada Lowe\n2,Ben Oak\n3,Ada Lowe\n4,Cy Dunn\n" };
+    const pay = (rows: string) => ({ name: "payments.csv", text: `member,paid_on,amount\n${rows}` });
+    const out = next([people, pay("1,2026-01-05,10\n2,2026-02-01,15\n1,2026-03-09,10\n3,2026-01-20,25\n2,2026-01-11,10\n")], "name,last_paid\nAda Lowe,2026-03-09\nBen Oak,2026-02-01\nAda Lowe,2026-01-20\nCy Dunn,\n", "Date of each member's latest payment, blank if they never paid.", [people, pay("4,2026-03-02,10\n1,2026-02-05,10\n4,2026-03-20,10\n")]);
+    expect(out).toBe("name,last_paid\nAda Lowe,2026-02-05\nBen Oak,\nAda Lowe,\nCy Dunn,2026-03-20\n");
+  });
+});
+
 describe("teach by example", () => {
   for (const t of TEACH_SAMPLES.filter((x) => x.id !== "slip"))
     it(`learns “${t.title}” and gets the next month right`, () => {

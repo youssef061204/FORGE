@@ -61,7 +61,11 @@ may name its own result with `as` for later steps.
 | `unnest` | `column`, `into` | one row per item of a list column |
 | `lines` | `column`, `into` | one row per line of a text column |
 | `match` | `column`, `pattern`, `keep` | regex; named groups `(?<name>…)` become columns; `keep: "all"` keeps non-matching rows with nulls |
-| `limit` | `n`, `offset` | slice |
+| `limit` | `n`, `offset`, `by` | slice; with `by`, the first `n` rows of each group |
+| `total` | `set: {col: expr}` | one more line at the bottom, worked out from all the lines above it |
+| `occurrences` | `start`, `every`, `until` | one row for each date something repeats on |
+| `unseen` | `by` | keep rows that no earlier run of this tool has handled (see [connectors](CONNECTORS.md)) |
+| `overlaps` | `start`, `end`, `by`, `pairs` | rows whose time span overlaps another row's |
 | `union` | `with` | stack another table's rows underneath |
 
 Join keys compare as text (`1` and `"1"` match); nulls never match. Right-hand
@@ -75,7 +79,7 @@ columns that collide with left ones are named `<table>.<column>`.
 | --- | --- |
 | omitted / `"rows"` | a list of row objects |
 | `"row"` | one object (the table must have exactly one row) |
-| `{"map": {"key", "value"}}` | an object of key → value; duplicate keys are an error |
+| `{"map": {"key", "value"}}` | an object of key → value; duplicate keys are an error. Without `value`, each key holds an object of the other columns |
 | `{"values": "col"}` | a list of one column's values |
 
 A `text` file writes one value per line; give `shape: {"values": "col"}` or a
@@ -112,13 +116,14 @@ null; anything else is an error, never a silent zero.
 ends_with` · `replace(s, a, b)` `regex_replace(s, re, b)` · `left right slice
 split split_part join concat` · `coalesce if is_null is_empty is_number` ·
 `round(x, digits) fixed(x, places[, ',']) floor ceil abs sqrt least greatest` · `date year month day
-month_key format_date(d, 'DD/MM/YYYY') weekday days_between add_days today` · `matches(s, re) extract(s, re,
+month_key format_date(d, 'DD/MM/YYYY') weekday days_between months_between add_days today` · `parse_date(s, 'DD/MM/YYYY')` · `matches(s, re) extract(s, re,
 group)`
 
 `previous(x)` is the value on the row before and `running_total(x)` adds up from
 the top; both follow the table's current order, so sort first, and both work only
 inside `derive`. `hours_between` and `minutes_between` also take bare times:
-`22:00` to `06:00` is eight hours.
+`22:00` to `06:00` is eight hours. `months_between` counts whole months: 15 January
+to 14 April is two, and to 15 April is three.
 
 Common spellings are accepted as aliases (`lowercase`, `substr`, `iif`,
 `ifelse`, `avg`, `n_distinct`, `datediff`, …). `today()` reads the run's clock.
