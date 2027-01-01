@@ -152,8 +152,15 @@ export function minutesBetween(a: Json, b: Json, clock: Clock): number | null {
 }
 
 export function addMinutes(value: Json, minutes: number | null, clock: Clock): string | null {
+  if (minutes === null) return null;
+  // A bare time, 09:00, goes round the clock.
+  const at = clockMinutes(value);
+  if (at !== null) {
+    const t = (((Math.floor(at + minutes + 1e-9) % 1440) + 1440) % 1440);
+    return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
+  }
   const m = parseMoment(value);
-  if (!m || minutes === null) return null;
+  if (!m) return null;
   return writeLike(instant(m, clock.zone) + minutes * MINUTE, m, clock.zone);
 }
 

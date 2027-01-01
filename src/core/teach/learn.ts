@@ -4,7 +4,7 @@
  * The search proposes; FORGE's own engine has to reproduce the report exactly
  * before a recipe is offered.
  */
-import { decode, type Format } from "../codec";
+import { decode, encodeTable, type Format } from "../codec";
 import { profileTable, schemaOf } from "../profile";
 import { compileRecipe, runPlan } from "../recipe/engine";
 import { roundTo } from "../recipe/functions";
@@ -64,6 +64,7 @@ const reportOf = (t: Table): Report => {
 export function learn(inputs: TeachInput[], report: TeachReport, options: LearnOptions = {}): TeachResult {
   const facts = report.format === "json" && JSON.stringify(readReport(report).shape) !== JSON.stringify(readReport(report, true).shape);
   const first = learnShape(inputs, report, facts ? { ...options, budgetMs: options.budgetMs ?? 4000 } : options, false);
+  if (report.format === "text" && !options.unsure && !(first.lessons[0]?.cost < 12)) return asParts(inputs, report, options, first);
   // {"rows": 7, "total": 664} is one row of facts; {"Oslo": 7, "Bergen": 4} is a list. Both are tried.
   if (!facts) return first;
   const second = learnShape(inputs, report, { ...options, budgetMs: options.budgetMs ?? 4000 }, true);
@@ -71,6 +72,48 @@ export function learn(inputs: TeachInput[], report: TeachReport, options: LearnO
   if (readReport(report, true).table.columns.some((c) => /\d/.test(c))) for (const l of second.lessons) l.cost += 5;
   return { lessons: [...first.lessons, ...second.lessons].sort((a, b) => a.cost - b.cost).slice(0, options.keep ?? 12), tried: first.tried + second.tried, ms: first.ms + second.ms };
 }
+
+/** "Duke, 3 walks, 33.00 due": lines made from totals. What changes from line to line is learned as a table, then put back into the words. */
+function asParts(inputs: TeachInput[], report: TeachReport, options: LearnOptions, first: TeachResult): TeachResult {
+  const lines = readReport(report).table.rows.map((r) => String(r.line ?? ""));
+  const split = lines.map((l) => l.match(/[\p{L}\p{N}]+(?:[.:/@-][\p{L}\p{N}]+)*|[^\p{L}\p{N}]+/gu) ?? []);
+  if (lines.length < 3 || split.some((s) => s.length !== split[0].length) || split[0].length > 60) return first;
+  const moving = split[0].map((_, k) => split.some((s) => s[k] !== split[0][k]));
+  // Two changing words with only a space between them are one name.
+  const cells: { from: number; to: number }[] = [];
+  moving.forEach((m, k) => {
+    if (!m) return;
+    const last = cells.at(-1);
+    if (last && k === last.to + 2 && split[0][k - 1] === " " && split.every((s) => /^\p{L}/u.test(s[k]) && /\p{L}$/u.test(s[last.to]))) last.to = k;
+    else cells.push({ from: k, to: k });
+  });
+  if (cells.length < 2 || cells.length > 8 || split[0].every((_, k) => moving[k] || !/[^\s,]/.test(split[0][k]))) return first;
+  const name = (i: number) => `part_${i + 1}`;
+  const rows = split.map((s) => Object.fromEntries(cells.map((c, i) => [name(i), s.slice(c.from, c.to + 1).join("")])));
+  const columns = cells.map((_, i) => name(i));
+  const text = encodeTable({ columns, rows }, "csv");
+  const r = learnShape(inputs, { name: report.name, format: "csv", text }, { ...options, settled: undefined, original: undefined, budgetMs: options.budgetMs ?? 8000 }, false);
+  const words: string[] = [];
+  let at = 0;
+  cells.forEach((c, i) => {
+    if (c.from > at) words.push(quoteText(split[0].slice(at, c.from).join("")));
+    words.push(name(i));
+    at = c.to + 1;
+  });
+  if (at < split[0].length) words.push(quoteText(split[0].slice(at).join("")));
+  const now = options.now;
+  const tables = Object.fromEntries((options.original?.inputs ?? inputs).map((i) => [i.slot, i.table]));
+  const schemas = Object.fromEntries((options.original?.inputs ?? inputs).map((i) => [i.slot, schemaOf(profileTable(i.table))]));
+  const original = options.original?.report ?? report;
+  const lessons = r.lessons.flatMap((l) => {
+    const recipe: Recipe = { ...l.recipe, steps: [...l.recipe.steps, { op: "derive", set: { line: `concat(${words.join(", ")})` } }], outputs: [{ kind: "file", name: report.name, format: "text", columns: ["line"], shape: { values: "line" } }] };
+    if (!reproduces(recipe, schemas, tables, reportOf(readReport(original).table), false, l.anyOrder, now)) return [];
+    const lesson = { ...l, recipe, cost: l.cost + 1 };
+    return options.settled?.length && !agreeing([lesson], options.settled, schemas, now).length ? [] : [lesson];
+  });
+  return { lessons: [...first.lessons, ...lessons].sort((a, b) => a.cost - b.cost).slice(0, options.keep ?? 12), tried: first.tried + r.tried, ms: first.ms + r.ms };
+}
+
 export type LearnOptions = { /** only these ways of putting the files together */ views?: Set<string>; /** conditions to try before any others */ wheres?: Set<string>; /** a cell of the report to leave out of account, by row and column */ unsure?: { row: number; column: string }; hint?: string; budgetMs?: number; keep?: number; now?: string; settled?: Settled[]; /** the example before any answers, which must still come out right */ original?: { inputs: TeachInput[]; report: TeachReport } };
 
 function learnShape(inputs: TeachInput[], report: TeachReport, options: LearnOptions, asRow: boolean): TeachResult {
@@ -308,7 +351,7 @@ function saidGroups(want: Report, raw: Feature[], text: string): Feature[] {
 function rankedViews(inputs: TeachInput[], want: Report, said: string, schemas: Record<string, ReturnType<typeof schemaOf>>, tables: Record<string, Table>): View[] {
   const out: View[] = [];
   const words = `${said} ${want.columns.join(" ").replace(/_/g, " ")}`;
-  const down = /\b(best|highest|biggest|largest|most|top|busiest|longest|heaviest|dearest|slowest|latest|newest|greatest|winner|worst|peak|max\w*)\b/i.test(words);
+  const down = /\b(best|highest|biggest|largest|most|top|busiest|longest|heaviest|dearest|slowest|latest|newest|greatest|winner|worst|peak|max\w*|(?!earl)\w{2,}iest)\b/i.test(words);
   const up = /\b(lowest|smallest|fewest|least|cheapest|shortest|fastest|quickest|lightest|earliest|oldest|worst|min\w*)\b/i.test(words);
   if (!down && !up) return out;
   for (const i of inputs) {
@@ -971,6 +1014,16 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
       if (f.keys.includes("")) continue;
       const ks = [...new Set(f.keys)];
       if (ks.length < 2 || want.rows < ks.length) continue;
+      // "Weekends cost 3 more": a figure added up, and something extra for some of the rows.
+      if (ks.length === 2 && want.rows > 2)
+        for (const it of items.slice(0, 8))
+          for (const q of ks) {
+            const cs = rates([wantKey.map((w) => groups.get(w)!.reduce((s, i) => s + (it.values[i] ?? 0), 0)), wantKey.map((w) => groups.get(w)!.filter((i) => f.keys[i] === q).length)], y, 0.5 * 10 ** -D + 1e-9);
+            if (!cs || !cs[1] || (cs[0] !== 1 && !spoken(cs[0], hint.numbers)) || !spoken(cs[1], hint.numbers)) continue;
+            const cost = 2.4 + f.cost + it.cost;
+            const e = it.expr;
+            found.push({ cost, agg: { expr: `sum(${cs[0] === 1 ? e : `(${e}) * ${cs[0]}`} + ${f.show(ks, ks.map((k) => (k === q ? cs[1] : 0)))})`, fn: "sum", of: "", cost, run: (rows) => rows.reduce((s, i) => s + cs[0] * (it.values[i] ?? 0) + (f.keys[i] === q ? cs[1] : 0), 0) } });
+          }
       for (const it of [undefined, ...items.slice(0, 14)]) {
         const part = ks.map((k) => wantKey.map((w) => groups.get(w)!.reduce((s, i) => s + (f.keys[i] === k ? (it ? (it.values[i] ?? 0) : 1) : 0), 0)));
         const cs = rates(part, y, 0.5 * 10 ** -D + 1e-9);
@@ -1142,7 +1195,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         keys.forEach((f) => {
           const of = /^if\((.+?) <=? /.exec(f.expr)?.[1];
           const low = of && aggs.find((a) => a.expr === `min(${of})`);
-          if (low) addAgg(low, 1.4);
+          if (low) addAgg(low, 1.4).order = true;
         });
         // Weekdays go Monday to Sunday and months January to December, not A to Z.
         for (const f of keys) {
@@ -1235,6 +1288,14 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         if (Date.now() > deadline || hits >= 5) break;
         if (good(c.bits) && attempt(c, true)) hits++;
       }
+      // "What does each dog owe?" with the cancelled walks left out, though nobody said so.
+      if (!hits && rest.length === 1 && hint.text)
+        for (const c of list.filter((x) => / [!=]= '/.test(x.expr) && x.cost < 4.5).slice(0, 10)) {
+          if (Date.now() > deadline || hits >= 2) break;
+          const g = narrowed(whole, c.bits);
+          if (!wantKey.every((k) => g.get(k).length)) continue;
+          if (byKind(new Map(wantKey.map((k) => [k, g.get(k)])), wantKey, rest[0], digits[rest[0]]).length && attempt(c, true)) hits++;
+        }
       if (!hits && n <= 400) {
         const few = list.filter((c) => c.cost < 4.6).slice(0, 70);
         outer: for (let a = 0; a < few.length; a++)

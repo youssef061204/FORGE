@@ -128,6 +128,16 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
 
   const period = /\b(this|current) (month|week|year)\b/i.exec(hint.text)?.[2].toLowerCase();
   const lastMonth = /\b(last|previous) month\b/i.test(hint.text);
+  // "Starting from 7 up to 10", of a column of clock times.
+  for (const r of hint.ranges ?? [])
+    if (r.from >= 0 && r.to <= 24 && Number.isInteger(r.from) && Number.isInteger(r.to) && !r.out)
+      for (const f of features) {
+        const at = f.column && !f.nums && !f.days ? clockOf(f) : undefined;
+        if (!at) continue;
+        const two = (x: number) => `'${String(x).padStart(2, "0")}:00'`;
+        const named = new RegExp(`\\b${f.column!.slice(0, 5).replace(/[^a-z]/gi, ".")}`, "i").test(hint.text);
+        if (f.values.every((v) => v === null || v === "" || /^\d\d:/.test(String(v)))) add(`${f.expr} >= ${two(r.from)} and ${f.expr} < ${two(r.to)}`, (j) => at[j] !== null && at[j]! >= r.from * 60 && at[j]! < r.to * 60, named ? 1.8 : 2.6, f.expr, true);
+      }
   // "Outside 6.5 to 8.5", "between 10 and 20".
   for (const r of hint.ranges ?? [])
     for (const f of features) {
@@ -204,13 +214,17 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
       if (present.length < 2) return;
       const test = (op: string, t: number, cost: number) => {
         const g = op === ">=" ? (x: number) => x >= t : op === ">" ? (x: number) => x > t : op === "<=" ? (x: number) => x <= t : (x: number) => x < t;
-        const plain = hint.numbers.has(Math.abs(t)) && t !== 0 ? -1.5 : 0;
-        add(`${wrap} ${op} ${show(t)}`, (j) => xs[j] !== null && g(xs[j]!), cost + c + plain, f.expr, plain < 0 || (t === 0 && !f.column));
+        // A limit nowhere near the figures in a column isn't about that column.
+        const [a, b] = [Math.abs(present[0]), Math.abs(present.at(-1)!)];
+        const far = !/^\(?(days|minutes|hours)_/.test(f.expr) && t !== 0 && (Math.abs(t) > 4 * Math.max(a, b) || (present[0] > 0 && Math.abs(t) * 20 < a) || (t < 0 && present[0] >= 0));
+        const plain = hint.numbers.has(Math.abs(t)) && t !== 0 && !far ? -1.5 : 0;
+        add(`${wrap} ${op} ${show(t)}`, (j) => xs[j] !== null && g(xs[j]!), cost + c + plain + (t === 0 && op.length > 1 && f.expr.startsWith("(") ? 0.3 : 0), f.expr, plain < 0 || (t === 0 && !f.column));
       };
       // The sentence's own numbers, whether or not a row in this file sits near them.
-      if (!day && f.cost < 3 && (f.column ? !isCode(f) : /^\(?(days_|minutes_|hours_)|[*-]/.test(f.expr)))
+      if (!day && f.cost < 3 && (f.column ? !isCode(f) : /^\(|^(days_|minutes_|hours_)|[*-]/.test(f.expr)))
         for (const h of hint.numbers)
-          if (!f.column || /^zq\d/.test(f.column) || !hint.near?.has(h) || hint.near.get(h)!.has(f.column)) for (const t of f.column ? [h] : [h, -h, 0])
+          // "At least 5 years" isn't 5 days.
+          if (!(/^days_/.test(f.expr) && new RegExp(`\\b${h} (?:years?|months?|hours?|minutes?)\\b`, "i").test(hint.text) && !new RegExp(`\\b${h} days?\\b`, "i").test(hint.text))) if (!f.column || /^zq\d/.test(f.column) || !hint.near?.has(h) || hint.near.get(h)!.has(f.column)) for (const t of f.column ? [h] : [h, -h, 0])
             for (const op of hint.strict === true ? [">", "<"] : hint.strict === false ? [">=", "<="] : [">=", "<=", ">", "<"]) test(op, t, 2.8);
       // "Over ten minutes", of a column in seconds.
       if (!day && f.column && !isCode(f))
@@ -271,6 +285,10 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
         add(`${e} == min(${e})`, (j) => f.nums![j] === lo, 3 + c, f.expr);
         add(`${e} > mean(${e})`, (j) => f.nums![j] !== null && f.nums![j]! > mean, 3.6 + c, f.expr);
         add(`${e} < mean(${e})`, (j) => f.nums![j] !== null && f.nums![j]! < mean, 3.6 + c, f.expr);
+        // "Less than half the average", "twice the usual".
+        if (/\b(average|mean|usual|normal|typical)\b/i.test(hint.text))
+          for (const [re, k] of [[/\bhalf\b/i, 0.5], [/\b(twice|double)\b/i, 2], [/\b(three times|triple)\b/i, 3]] as const)
+            if (re.test(hint.text)) for (const [op, g] of [["<", (x: number) => x < mean * k], [">", (x: number) => x > mean * k]] as const) add(`${e} ${op} mean(${e}) * ${k}`, (j) => f.nums![j] !== null && g(f.nums![j]!), 1.6 + c, f.expr, true);
       }
     } else if (f.days && f.column) {
       const iso = f.values.every((v) => v === null || v === "" || (typeof v === "string" && DAY.test(v.trim())));

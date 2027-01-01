@@ -4,7 +4,7 @@ import { addBusinessDays } from "../recipe/time";
 import { dayText } from "../recipe/values";
 import { printName, quoteText } from "../recipe/expr";
 import type { Json } from "../table";
-import { cellKey, clockGaps, numbersOf, daysOf, feature, type Feature } from "./features";
+import { cellKey, clockGaps, clockOf, numbersOf, daysOf, feature, type Feature } from "./features";
 import { atomsFor, learnFilter, upward } from "./filters";
 import { rates, spoken, weight } from "./solve";
 import { saidBands, unitsIn, type Hint } from "./hint";
@@ -89,8 +89,10 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
   if (ys && ys.some((y) => y !== null)) numeric(ys);
   const yd = daysOf(target);
   if (yd && !ys) dates(yd);
+  if (!ys && !yd && m > 1 && (!found.length || found[0].cost > 4)) times();
   if (!found.length || found[0].cost > 4) {
     if (!ys) pieces();
+    if (!ys) mixed();
     if (!quick) buckets();
   }
   return found.sort((a, b) => a.cost - b.cost).slice(0, keep);
@@ -256,7 +258,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
         if (a !== b) combine(top[a], top[b], a < b, (n) => pairs.push(n));
     for (const a of top) for (const t of totals) if (t.v[0] !== 0) pairs.push({ expr: `${wrap(a)} / ${t.expr}`, v: a.v.map((x, i) => x / t.v[i]), cost: a.cost + t.cost + 0.8, simple: false }, { expr: `${wrap(a)} - ${t.expr}`, v: a.v.map((x, i) => x - t.v[i]), cost: a.cost + t.cost + 1, simple: false });
     for (const p of pairs) check(p);
-    if (!spread && D > 0) for (const p of pairs) if (/ \/ /.test(p.expr)) check({ expr: `${p.expr} * 100`, v: p.v.map((x) => x * 100), cost: p.cost + (/percent|rate|share|%/i.test(name) ? 0.4 : 1.5), simple: false });
+    if (!spread && (D > 0 || /\bper ?cent\w*|%/i.test(hint.text))) for (const p of pairs) if (/ \/ /.test(p.expr)) check({ expr: `${p.expr} * 100`, v: p.v.map((x) => x * 100), cost: p.cost + (/percent|rate|share|%/i.test(name) ? 0.4 : 1.5), simple: false });
     capped();
     if ((spread || k > 1) && (!quick || k > 3)) for (const p of pairs) scaled(p);
     // (1 - discount%), (1 + tax%)
@@ -339,7 +341,8 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     /** "Food is capped at 30": a limit that holds for one kind of row, or for all of them. */
     function capped() {
       if (!spread || holes) return;
-      for (const e of [...top.slice(0, 8), ...base.filter((b) => !top.slice(0, 8).includes(b) && /_between\(/.test(b.expr)).slice(0, 8)])
+      const asked = /\b(minimum|maximum|at least|at most|cap\w*|never|limit\w*|no (?:more|less) than|up to)\b/i.test(hint.text);
+      for (const e of [...(asked ? [...pairs].sort((a, b) => a.cost - b.cost).slice(0, 60) : []), ...top.slice(0, 8), ...base.filter((b) => !top.slice(0, 8).includes(b) && /_between\(/.test(b.expr)).slice(0, 8)])
         for (const n of new Set([...hint.numbers, 0]))
           for (const [fn, g] of [["least", Math.min], ["greatest", Math.max]] as const) {
             const v = e.v.map((x) => g(x, n));
@@ -347,7 +350,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
             const met = held.filter((i) => Math.abs(yv[i] - v[i]) <= half);
             if (!met.length || n < 0 || (n === 0 && fn === "least")) continue;
             const inner = e.simple ? `num(${e.expr})` : e.expr;
-            if (met.length === held.length) check({ expr: `${fn}(${inner}, ${n})`, v, cost: e.cost + 2, simple: true });
+            if (met.length === held.length) check({ expr: `${fn}(${inner}, ${n})`, v, cost: e.cost + (asked && n ? 0.8 : 2), simple: true });
             for (const f of features) {
               if (!f.column || f.nums || f.days) continue;
               const kinds = new Set(met.map((i) => f.keys[rows[i]]));
@@ -362,10 +365,23 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     function tiered() {
       if (!spread || holes || k < 4) return;
       const ones = new Float64Array(k).fill(1);
-      for (const e of [...top.filter((t) => !/days_|minutes_/.test(t.expr)).slice(0, 8), ...gaps])
+      for (const e of [...top.filter((t) => !/days_|minutes_/.test(t.expr)).slice(0, 8), ...base.filter((t) => /minutes_between/.test(t.expr)).slice(0, 4), ...gaps])
         for (const b of hint.numbers) {
           const [low, high] = [e.v.map((x) => Math.min(x, b)), e.v.map((x) => Math.max(0, x - b))];
           if (b <= 0 || !high.some((x) => x > 0) || !high.some((x) => x === 0)) continue;
+          // "First 30 minutes free, and 2 more for guests."
+          if (k >= 6)
+            for (const f of features) {
+              if (!f.column || f.nums || f.days) continue;
+              const kinds = [...new Set(rows.map((r) => f.keys[r]))];
+              if (kinds.length !== 2 || kinds.includes("")) continue;
+              const on = Float64Array.from(rows, (r) => (f.keys[r] === kinds[0] ? 1 : 0));
+              const cs = rates([low, high, on, on.map((x) => 1 - x)], yv, half);
+              if (!cs || cs[0] === cs[1] || cs[2] === cs[3] || cs.some((c) => c !== 0 && !spoken(c, hint.numbers))) continue;
+              const part = (x: string, c: number) => (c === 1 ? x : `${x} * ${c}`);
+              const inside = e.simple && !/\(/.test(e.expr) ? `num(${e.expr})` : e.expr;
+              check({ expr: [cs[0] && part(`least(${inside}, ${b})`, cs[0]), cs[1] && part(`greatest(${inside} - ${b}, 0)`, cs[1]), choice(f, kinds, cs.slice(2))].filter(Boolean).join(" + "), v: Float64Array.from(low, (x, i) => cs[0] * x + cs[1] * high[i] + (on[i] ? cs[2] : cs[3])), cost: e.cost + f.cost + 3, simple: false });
+            }
           for (const fixed of [false, true]) {
             if (k < (fixed ? 5 : 4)) continue;
             const cs = rates(fixed ? [low, high, ones] : [low, high], yv, half);
@@ -523,6 +539,60 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     }
   }
 
+  /** A figure that has to be worked out on the way to something that isn't a figure. */
+  function inner(v: number[], unit = 1): Formula | undefined {
+    if (v.some((x) => !Number.isFinite(x))) return undefined;
+    return formulasFor("", v.map((x) => x / unit), features.filter((f) => f.nums || f.days || clockOf(f)), rows, hint, 1, true).filter((f) => f.cost < 9)[0];
+  }
+
+  /** "11:30" from a start and a length; "5:07" from seconds shared over a distance. */
+  function times() {
+    const ts = target.map((t) => (typeof t === "string" ? /^(\d{1,2}):(\d\d)(?::(\d\d))?$/.exec(t.trim()) : null));
+    if (ts.some((t) => !t) || new Set(keys).size < 2) return;
+    const parts = ts.map((t) => t!.slice(1).filter((x) => x !== undefined).map(Number));
+    const size = parts[0].length;
+    if (parts.some((p) => p.length !== size || p.slice(1).some((x) => x > 59))) return;
+    if (size === 2 && ts.every((t) => t![1].length === 2) && parts.every((p) => p[0] < 24))
+      for (const f of features) {
+        const at = f.column && !f.nums && !f.days ? clockOf(f) : undefined;
+        if (!at || rows.some((r) => at[r] === null)) continue;
+        const gap = parts.map((p, i) => (p[0] * 60 + p[1] - Math.floor(at[rows[i]]!) + 1440) % 1440);
+        if (gap.every((g) => g === 0)) continue;
+        if (new Set(gap).size === 1) { push(`add_minutes(${f.expr}, ${gap[0] > 720 ? gap[0] - 1440 : gap[0]})`, 3); continue; }
+        const e = inner(gap);
+        if (e) push(`add_minutes(${f.expr}, ${e.expr})`, 1.4 + e.cost);
+      }
+    if (found.length) return;
+    const e = inner(parts.map((p) => p.reduce((s, x) => s * 60 + x, 0)));
+    if (!e) return;
+    const whole = /^[a-z_]+\((?:[^()]|\([^()]*\))*\)$/.test(e.expr) ? e.expr : `(${e.expr})`;
+    const two = (s: string) => `right(concat('0', ${s}), 2)`;
+    const wide = ts.every((t) => t![1].length === 2);
+    const head = (s: string) => (wide ? two(s) : s);
+    push(size === 2 ? `concat(${head(`floor(${whole} / 60)`)}, ':', ${two(`${whole} % 60`)})` : `concat(${head(`floor(${whole} / 3600)`)}, ':', ${two(`floor(${whole} % 3600 / 60)`)}, ':', ${two(`${whole} % 60`)})`, 1.6 + e.cost);
+  }
+
+  /** "overdue", or else "4 days left": a fixed word for some rows and something worked out for the rest. */
+  function mixed() {
+    if (m < 4 || quick) return;
+    const texts = target.map((t) => (typeof t === "string" ? t : ""));
+    for (const word of [...new Set(texts)].filter((t) => t && !/\d/.test(t)).slice(0, 3)) {
+      const [on, off] = [texts.flatMap((t, i) => (t === word ? [i] : [])), texts.flatMap((t, i) => (t === word ? [] : [i]))];
+      if (off.length < 2 || !off.every((i) => /\d/.test(texts[i]))) continue;
+      const tests: { expr: string; cost: number }[] = [];
+      for (const f of features) {
+        if (f.column && f.keys.includes("") && rows.every((r, i) => (f.keys[r] === "") === (texts[i] === word))) tests.push({ expr: `is_empty(${f.expr})`, cost: 1 });
+        if (!f.nums || f.test || rows.some((r) => f.nums![r] === null)) continue;
+        for (const t of new Set([0, ...hint.numbers]))
+          for (const [op, g] of [["<", (x: number) => x < t], ["<=", (x: number) => x <= t], [">", (x: number) => x > t], [">=", (x: number) => x >= t]] as const)
+            if (on.every((i) => g(f.nums![rows[i]]!)) && !off.some((i) => g(f.nums![rows[i]]!))) tests.push({ expr: `${f.column ? `num(${f.expr})` : f.expr} ${op} ${t}`, cost: f.cost * 0.5 + (op.length - 1) * 0.1 });
+      }
+      if (!tests.length) continue;
+      const rest = formulasFor(name, off.map((i) => target[i]), features, off.map((i) => rows[i]), hint, 1).filter((f) => f.cost < 9 && !/^if\(/.test(f.expr))[0];
+      if (rest) for (const t of tests.sort((a, b) => a.cost - b.cost).slice(0, 4)) push(`if(${t.expr}, ${quoteText(word)}, ${rest.expr})`, 1.6 + t.cost + rest.cost);
+    }
+  }
+
   function dates(y: (number | null)[]) {
     for (const { f, days } of mapped) {
       if (!days || !f.column) continue;
@@ -547,6 +617,12 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       for (const g of mapped) {
         if (!g.nums || !g.f.column) continue;
         if (y.every((v, i) => v !== null && days[rows[i]] !== null && g.nums![rows[i]] !== null && v === days[rows[i]]! + g.nums![rows[i]]!)) push(`add_days(${f.expr}, ${g.f.expr})`, 3.4);
+      }
+      // "Runs out": a number of days that has to be worked out first.
+      const gaps = y.map((v, i) => (v === null || days[rows[i]] === null ? NaN : v - days[rows[i]]!));
+      if (!found.length && new Set(gaps).size > 1 && gaps.every((g) => Math.abs(g) < 4000)) {
+        const e = inner(gaps);
+        if (e && !/_between|_until/.test(e.expr)) push(`add_days(${f.expr}, ${e.expr})`, 1.6 + e.cost);
       }
     }
   }

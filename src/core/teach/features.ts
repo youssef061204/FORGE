@@ -20,6 +20,8 @@ export type Feature = {
   /** Number per row, when every filled cell is a number. */
   /** already a yes/no question, such as "in this month" */
   test?: boolean;
+  /** the natural order of the groups, lowest band first */
+  order?: boolean;
   nums?: (number | null)[];
   days?: (number | null)[];
 };

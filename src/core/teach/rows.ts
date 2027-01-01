@@ -156,6 +156,12 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
     const worked: Feature[] = [];
     columns.forEach((c, j) => {
       const best = c.options[0];
+      // The days left until a date the report works out.
+      if (best && /^add_(days|months)\(/.test(best.expr) && best.cost < 9) {
+        const e = `days_until(${best.expr})`;
+        const vs = evaluate(e, features, n, rows);
+        if (vs) worked.push(feature(e, vs, 1.4 + best.cost * 0.15, report.columns[j]));
+      }
       if (!best || best.column || best.cost > 8 || !report.keys[j].every((k) => k.startsWith("#"))) return;
       const inner = /^round\((.*?)(?:, \d+)?\)$/.exec(best.expr)?.[1];
       for (const e of new Set([inner, best.expr])) {
@@ -179,7 +185,7 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
     const solo = rows.map((_, i) => i).filter((i) => pools[a.reportClass[i]].length === 1);
     if (solo.length < 4) return undefined;
     for (let j = 0; j < report.columns.length; j++) {
-      if (a.picks.has(j) || !report.keys[j][0]?.startsWith("#") || report.keys[j].includes(UNSURE) || formulas(j, rows).length) continue;
+      if (a.picks.has(j) || !/^#|^\d{4}-\d\d-\d\d|^\d\d:\d\d/.test(report.keys[j][0] ?? "") || report.keys[j].includes(UNSURE) || formulas(j, rows).length) continue;
       const id = `solo|${j}|${solo.map((i) => rows[i]).join()}`;
       let fs = known.get(id);
       if (!fs) known.set(id, (fs = formulasFor(report.columns[j], solo.map((i) => report.values[j][i]), features, solo.map((i) => rows[i]), o.hint, 3, true)));
@@ -233,6 +239,22 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
         }
     if (outsiders || (spare && !(once && complete))) {
       const target: Target = { n, classOf: a.classOf, need: a.need, distinct: false };
+      // "Quicker in the second half": the condition may hang on a figure the report itself works out.
+      const made: Feature[] = [];
+      if (enough && outsiders && !spare && !o.grouped && report.rows > 2 && made.length < 3) {
+        const at = a.reportClass.map(() => -1);
+        const first = new Map<number, number[]>();
+        a.classOf.forEach((c, i) => c >= 0 && first.set(c, [...(first.get(c) ?? []), i]));
+        a.reportClass.forEach((c, i) => (at[i] = first.get(c)?.shift() ?? -1));
+        if (!at.includes(-1))
+          for (let j = 0; j < report.columns.length && made.length < 3; j++) {
+            if (a.picks.has(j) || !report.keys[j][0]?.startsWith("#") || report.keys[j].includes(UNSURE)) continue;
+            const f = formulas(j, at)[0];
+            const vs = f && f.cost < 7 && !f.column && !/^if\(/.test(f.expr) ? evaluate(f.expr, features, n, [...Array(n).keys()]) : undefined;
+            if (vs) made.push(feature(`(${f.expr})`, vs, 1.1));
+          }
+      }
+      if (made.length) for (const w of learnFilter(atomsFor([...made, ...filterFeatures.slice(0, 40)], target, o.hint), target, 30, o.hint)) tries.push({ where: w, distinct: false, cost: w.cost });
       if (enough) for (const w of learnFilter(atomsFor(filterFeatures, target, o.hint), target, Math.max(60, o.keep ?? 0), o.hint)) tries.push({ where: w, distinct: false, cost: w.cost });
       if (once && spare && complete) {
         const loose: Target = { ...target, distinct: true };
@@ -352,7 +374,7 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
   });
   for (const f of features) {
     if (!f.column) continue;
-    if (f.nums) add(`num(${f.expr})`, (i) => f.nums![rows[i]], 1.3);
+    if (f.nums) add(`num(${f.expr})`, (i) => f.nums![rows[i]], f.order ? 0.6 : 1.3);
     else if (f.days) add(f.values.some((v) => typeof v === "string" && v.includes("/")) ? `date(${f.expr})` : f.expr, (i) => (typeof f.values[rows[i]] === "string" && !(f.values[rows[i]] as string).includes("/") ? (f.values[rows[i]] as string) : f.days![rows[i]]), 1.3);
     else add(f.expr, (i) => (f.values[rows[i]] === null || f.values[rows[i]] === "" ? null : String(f.values[rows[i]])), 1.5);
   }

@@ -15,8 +15,8 @@ export function hintFrom(text: string): Hint {
   text = text.replace(/\bhalf(?:[- ]price| off| the price)\b/gi, (all) => `${all} (0.5)`).replace(/\bdouble\b/gi, "double (2)");
   // "Two weeks" in a file of dates is 14 days.
   const spans = text.replace(/\b(\d+|one|two|three|four|six|eight) weeks?\b(?! (?:old|number))/gi, (all, n: string) => { const k = COUNT_WORDS[n.toLowerCase()] ?? Number(n); return `${k * 7} days`; }).replace(/\b((?:more|less|older|longer|over|under|within|past|last|next|least)(?: than)?(?: the)?) (?:an? |one )?(week|month|year)\b(?! of)/gi, (all, lead: string, u: string) => (/\b(?:past|last|next)$/i.test(lead) || (/\bthe$/i.test(lead) && !/within/i.test(lead)) || !/ (?:an?|one) \w+$/i.test(all) ? all : `${lead} ${({ week: 7, month: 30, year: 365 } as Record<string, number>)[u.toLowerCase()]} days`)).replace(/\ba fortnight\b/gi, "14 days").replace(/\bhalf an hour\b/gi, "30 minutes");
-  // File names and date patterns aren't conditions.
-  const t = spans.replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b\d{1,2}:\d\d\b/gi, " ").replace(/\b(like|such as|for example|for instance|e\.g\.)\s*:\s*[^\n]*?(?=\.\s+[A-Z]|$)/gi, "$1 ").replace(/\b(like|such as|e\.g\.|for example) [^\s]*\d[^\s]*/gi, "$1 ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
+  // File names and date patterns aren't conditions, nor is "dates like Mon 4 Jan".
+  const t = spans.replace(/\b(like|as) (?:(?:mon|tue|wed|thu|fri|sat|sun)\w*,? )?\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*(?: \d{2,4})?/gi, "$1 ").replace(/[\w-]+\.(?:csv|tsv|json|txt|log|xlsx)\b/gi, " ").replace(/\b(?:YYYY|HH)[-:\w]*/g, " ").replace(/\b\d{1,2}(?::\d\d)?\s?(?:am|pm)\b|\b\d{1,2}:\d\d\b/gi, " ").replace(/\b(like|such as|for example|for instance|e\.g\.)\s*:\s*[^\n]*?(?=\.\s+[A-Z]|$)/gi, "$1 ").replace(/\b(like|such as|e\.g\.|for example) [^\s]*\d[^\s]*/gi, "$1 ").replace(/\b(like|such as|e\.g\.|for example|looks? like)\b:?\s*(["“][^"”]*["”]|'[^']*')/gi, "$1 ");
   const numbers = new Set<number>();
   for (const m of t.matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const n = Number(m[0].replaceAll(",", ""));
@@ -55,7 +55,7 @@ export function hintFrom(text: string): Hint {
     order,
     orderWords: said.toLowerCase(),
     limits,
-    ranges: [...t.matchAll(/\b(outside|not between|between|within|inside)(?: of| the range)? [$€£]?(\d[\d,]*(?:\.\d+)?) ?(?:-|–|to|and) ?[$€£]?(\d[\d,]*(?:\.\d+)?)/gi)].map((m) => ({ out: /^(outside|not)/i.test(m[1]), from: Number(m[2].replaceAll(",", "")), to: Number(m[3].replaceAll(",", "")) })).filter((r) => r.from < r.to).concat(/\btomorrow (?:or|and) the (?:day after|next day|following day)\b/i.test(t) ? [{ out: false, from: 1, to: 2 }] : /\btoday (?:or|and) tomorrow\b/i.test(t) ? [{ out: false, from: 0, to: 1 }] : []),
+    ranges: [...t.matchAll(/\b(outside|not between|between|within|inside|from)(?: of| the range)? [$€£]?(\d[\d,]*(?:\.\d+)?) ?(?:-|–|to|and|up to|until|till) ?[$€£]?(\d[\d,]*(?:\.\d+)?)/gi)].map((m) => ({ out: /^(outside|not)/i.test(m[1]), from: Number(m[2].replaceAll(",", "")), to: Number(m[3].replaceAll(",", "")) })).filter((r) => r.from < r.to).concat(/\btomorrow (?:or|and) the (?:day after|next day|following day)\b/i.test(t) ? [{ out: false, from: 1, to: 2 }] : /\btoday (?:or|and) tomorrow\b/i.test(t) ? [{ out: false, from: 0, to: 1 }] : []),
     dates: [...t.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)].map((m) => m[0]),
     window,
     numbers,
@@ -256,6 +256,8 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
     for (const m of plain.matchAll(/(?<![\w`])\d+(?:\.\d+)?/g)) {
       const n = Number(m[0]);
       used.add(n);
+      // "60+" may be written as 59 or less on the other side.
+      if (Number.isInteger(n) && new RegExp(`(?:<=|>) ${n}(?![\\d.])`).test(plain)) { if (hint.numbers.has(n + 1)) { used.add(n + 1); continue; } }
       if (hint.numbers.has(n) || n === 0 || n === 1 || (n === 100 && /[*/] 100\b/.test(plain))) continue;
       if (unitsIn(hint.text).some((u) => u > 1 && hint.numbers.has(n / u))) { used.add(n / unitsIn(hint.text).find((u) => u > 1 && hint.numbers.has(n / u))!); continue; }
       // A percentage is often written as a factor.
