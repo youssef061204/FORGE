@@ -405,6 +405,16 @@ function withReadings(views: View[], schemas: Record<string, ReturnType<typeof s
         const w = build({ steps: [...v.steps, { op: "derive", from, set: Object.fromEntries(dated.map((d) => [name(d.c), `parse_date(${printName(d.c)}, '${d.p[k] ?? d.p[0]}')`])) }], from: "", cost: v.cost + 0.4 + k * 0.6, used: v.used }, schemas, tables);
         if (w) out.push(w);
       }
+    // Nights, minutes, days off: how long something took is a figure like any other.
+    const spans = v.table.rows.length > 1 ? pairFeatures(columnFeatures(v.table)).filter((f) => /^(days|minutes)_between/.test(f.expr) && f.nums!.every((x) => x === null || x >= 0) && new Set(f.nums).size > 1).slice(0, 3) : [];
+    for (const f of spans) {
+      const [, unit, a, b] = /^(days|minutes)_between\((.*), (.*)\)$/.exec(f.expr)!;
+      const name = `${unit}_from_${a}_to_${b}`.replace(/`/g, "").replace(/\W+/g, "_");
+      for (const [n, e, more] of [[name, f.expr, 0], ...(unit === "days" ? [[`${name}_inclusive`, `${f.expr} + 1`, 0.4]] : [[name.replace("minutes", "hours"), `${f.expr} / 60`, 0.2]])] as [string, string, number][]) {
+        const w = build({ steps: [...v.steps, { op: "derive", from, set: { [n]: e } }], from: "", cost: v.cost + 1.4 + more, used: v.used }, schemas, tables);
+        if (w) out.push(w);
+      }
+    }
     for (const c of v.table.columns) {
       const t = lineTemplate(v.table.rows.map((r) => r[c] ?? null));
       const w = t && build({ steps: [...v.steps, { op: "match", from, column: c, pattern: t }], from: "", cost: v.cost + 0.4, used: v.used }, schemas, tables);
@@ -799,7 +809,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
   };
 
   // Plain groupings first, all of them; only then groupings of some of the rows.
-  const later: { bar: number; run: () => void }[] = [];
+  const later: { bar: number; run: () => void; after: () => void }[] = [];
   const cheapestPlan = () => out.reduce((s, o) => Math.min(s, o.cost), Infinity);
   for (const js of keySets) {
     if (Date.now() > deadline) break;
@@ -832,6 +842,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         }
         return exact ? 2 : 1;
       };
+      const both: Atom[] = [];
       const attempt = (where: Atom | undefined, sure = false) => {
         const groups = where ? group(keys, (i) => has(where.bits, i)) : whole;
         if (!wantKey.every((k) => groups.has(k))) return false;
@@ -858,8 +869,9 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         if (spoken.length) {
           // Totals of only some rows, one column at a time: "paid", "late".
           const still: number[] = [];
+          let common: Atom[] | undefined;
           for (const j of spoken) {
-            const hits: { agg: Agg; cost: number }[] = [];
+            const hits: { agg: Agg; cost: number; cond?: Atom }[] = [];
             const asked = norm(want.columns[j]);
             const D = digitsOf(j);
             if (Date.now() < deadline && (!where || where.cost < 4 || sure))
@@ -882,7 +894,7 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
                   if (a.expr.includes("is_empty") || a.cost > 3.2) continue;
                   if (!matches(a, part, j)) continue;
                   const body = a.fn === "count" ? "1" : a.expr.slice(4, -1);
-                  hits.push({ agg: { expr: `sum(if(${c.expr}, ${body}, 0))`, fn: "sum", of: a.of, cost: a.cost + c.cost, run: (rows) => a.run(rows.filter((i) => has(c.bits, i))) }, cost: a.cost + c.cost + 0.5 + named });
+                  hits.push({ agg: { expr: `sum(if(${c.expr}, ${body}, 0))`, fn: "sum", of: a.of, cost: a.cost + c.cost, run: (rows) => a.run(rows.filter((i) => has(c.bits, i))) }, cost: a.cost + c.cost + 0.5 + named, cond: c });
                   break;
                 }
                 // The share of a group's rows that meet a condition.
@@ -892,11 +904,14 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
                   hits.push({ agg: { expr: `round(mean(if(${c.expr}, ${scale}, 0)), ${D})`, fn: "mean", of: "", cost: 3 + c.cost, run: (rows) => roundTo(rate(rows), D) }, cost: 2 + c.cost + named });
                 }
               }
+            if (open.includes(j)) common = (common ?? hits.map((h) => h.cond)).filter((c): c is Atom => !!c && hits.some((h) => h.cond === c));
             if (!hits.length && open.includes(j)) hits.push(...byKind(groups, wantKey, j, D));
             for (const h of hits.sort((x, y) => x.cost - y.cost).slice(0, 4)) addAgg(h.agg, h.cost);
             const done = hits.length > 0;
             if (!done && open.includes(j)) still.push(j);
           }
+          // One condition behind every figure may as well have picked the rows: then a group with none is left out.
+          if (common?.length && open.length) for (const c of common.slice(0, 2)) both.push(where ? { expr: `${where.expr} and ${c.expr}`, bits: where.bits.map((x, i) => x & c.bits[i]), cost: where.cost + c.cost + 0.8, uses: where.uses } : c);
           if (still.length) for (const a of aggs.filter((x) => x.cost < 3.2 && x.fn !== "list").slice(0, 40)) addAgg(a, a.cost + 0.4);
         }
         // Groups left out of the report may depend on a count or a total.
@@ -934,8 +949,15 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
         }
       }
       const bar = keyCost + rest.length * 3 + 2;
-      if (!rest.length || (plainFit && cheapestPlan() < bar)) continue;
-      later.push({ bar, run: () => {
+      const after = () => {
+        const tried = new Set<string>();
+        for (const c of both.splice(0).sort((a, b) => a.cost - b.cost).slice(0, 4)) if (!tried.has(c.expr) && Date.now() < deadline) tried.add(c.expr), attempt(c, true);
+      };
+      if (!rest.length || (plainFit && cheapestPlan() < bar)) {
+        after();
+        continue;
+      }
+      later.push({ bar, after, run: () => {
       const list = allConditions();
       let hits = 0;
       const probe = rest.find((j) => want.keys[j].some((k) => k.startsWith("#"))) ?? rest[0];
@@ -974,7 +996,10 @@ function explainGroups(want: Report, view: View, raw: Feature[], all: Feature[],
       } });
     }
   }
-  for (const l of later) if (cheapestPlan() >= l.bar && Date.now() < deadline) l.run();
+  for (const l of later) {
+    if (cheapestPlan() >= l.bar && Date.now() < deadline) l.run();
+    l.after();
+  }
   return out.sort((a, b) => a.cost - b.cost).slice(0, 30);
 }
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");

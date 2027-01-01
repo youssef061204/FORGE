@@ -1,7 +1,7 @@
 /** What a person's own sentence about the report says, read by rule. */
 import type { Recipe } from "../recipe/schema";
 
-export type Hint = { text: string; numbers: Set<number>; words: Set<string>; strict?: boolean; digits?: number; values?: Set<string>; columns?: string[]; allColumns?: string[]; dates?: string[]; near?: Map<number, Set<string>>; /** numbers read from the report's own labels, such as "50+" */ labels?: Map<number, Set<string>>; /** the sentence with its times of day left in */ clock?: string; /** values the sentence rules out: "not cancelled" */ not?: Set<string>; /** the sentence gives a second thing to sort by */ ties?: boolean; order?: "up" | "down" | "some"; orderWords?: string; limits?: Map<number, Set<string>>; window?: "ahead" | "behind" | "past" };
+export type Hint = { text: string; /** "outside 6.5 to 8.5" */ ranges?: { from: number; to: number; out: boolean }[]; numbers: Set<number>; words: Set<string>; strict?: boolean; digits?: number; values?: Set<string>; columns?: string[]; allColumns?: string[]; dates?: string[]; near?: Map<number, Set<string>>; /** numbers read from the report's own labels, such as "50+" */ labels?: Map<number, Set<string>>; /** the sentence with its times of day left in */ clock?: string; /** values the sentence rules out: "not cancelled" */ not?: Set<string>; /** the sentence gives a second thing to sort by */ ties?: boolean; order?: "up" | "down" | "some"; orderWords?: string; limits?: Map<number, Set<string>>; window?: "ahead" | "behind" | "past" };
 export const NO_HINT: Hint = { text: "", numbers: new Set(), words: new Set() };
 
 const COUNT_WORDS: Record<string, number> = { once: 1, twice: 2, thrice: 3, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12, twenty: 20 };
@@ -51,6 +51,7 @@ export function hintFrom(text: string): Hint {
     order,
     orderWords: said.toLowerCase(),
     limits,
+    ranges: [...t.matchAll(/\b(outside|not between|between|within|inside)(?: of| the range)? [$€£]?(\d[\d,]*(?:\.\d+)?) ?(?:-|–|to|and) ?[$€£]?(\d[\d,]*(?:\.\d+)?)/gi)].map((m) => ({ out: /^(outside|not)/i.test(m[1]), from: Number(m[2].replaceAll(",", "")), to: Number(m[3].replaceAll(",", "")) })).filter((r) => r.from < r.to).concat(/\btomorrow (?:or|and) the (?:day after|next day|following day)\b/i.test(t) ? [{ out: false, from: 1, to: 2 }] : /\btoday (?:or|and) tomorrow\b/i.test(t) ? [{ out: false, from: 0, to: 1 }] : []),
     dates: [...t.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)].map((m) => m[0]),
     window,
     numbers,
@@ -243,7 +244,7 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
       used.add(n);
       if (hint.numbers.has(n) || n === 0 || n === 1 || (n === 100 && /[*/] 100\b/.test(plain))) continue;
       // A percentage is often written as a factor.
-      if ([...hint.numbers].some((h) => Math.abs(1 + h / 100 - n) < 1e-9 || Math.abs(1 - h / 100 - n) < 1e-9 || Math.abs(h / 100 - n) < 1e-9)) {
+      if ([...hint.numbers].some((h) => Math.abs(1 + h / 100 - n) < 1e-9 || Math.abs(1 - h / 100 - n) < 1e-9 || Math.abs(h / 100 - n) < 1e-9 || (/thousand/i.test(hint.text) && Math.abs(h / 1000 - n) < 1e-9))) {
         hint.numbers.forEach((h) => used.add(h));
         continue;
       }
@@ -260,6 +261,9 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
       else if (uses(c)) d += 0.6;
     }
   }
+  // "Days per person": a second line for the same person should be added in.
+  const per = (hint.allColumns ?? []).filter((c) => new RegExp(`\\b(?:per|for each|for every|at each|in each) ${plainWords(c).join("\\W+")}\\b`, "i").test(hint.text));
+  if (per.length && !per.some((c) => [...groups].some((g) => g.replace(/`/g, "") === c)) && !/"dedupe"/.test(text)) d += 3;
   // "Biggest first" holds next month too, even when this file came that way already.
   const sorts = steps.filter((s, i) => s.op === "sort" && steps[i + 1]?.op !== "dedupe" && !(s.by.length === 1 && /^(original|group)_order$/.test(s.by[0])));
   const last = sorts.at(-1);
@@ -272,7 +276,7 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
       const spoken = plainWords(hint.orderWords ?? "");
       if (spoken.some((w) => w.length > 3 && [...(hint.allColumns ?? []), ...recipe.outputs.flatMap((o) => (o.kind === "file" ? (o.columns ?? []) : []))].some((c) => plainWords(c).includes(w))) && !name.some((w) => spoken.some((x) => x === w || x === `${w}s` || w === `${x}s`))) d += 1;
     }
-  } else if (last?.op === "sort" && !/"limit"/.test(text) && hint.text && !/month|week|year|date|day/i.test(last.by[0])) d += 0.8;
+  } else if (last?.op === "sort" && !/"limit"/.test(text) && hint.text && !(last.by.length === 1 && groups.has(last.by[0])) && !/month|week|year|date|day/i.test(last.by[0])) d += 0.8;
   if (hint.ties && !(last?.op === "sort" && last.by.length > 1)) d += 1.5;
   if (/\bago\b/i.test(hint.text) && /days_until\([^)]*\) [<>]=? [1-9]/.test(signs)) d += 1.5;
   if (hint.window === "ahead" && /days_until\([^)]*\) [<>]=? -\d/.test(signs)) d += 1.5;

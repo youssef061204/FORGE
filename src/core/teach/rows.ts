@@ -8,7 +8,7 @@ import { profileTable, schemaOf } from "../profile";
 import { compileRecipe, runPlan } from "../recipe/engine";
 import { printName } from "../recipe/expr";
 import { roundTo } from "../recipe/functions";
-import { feature, type Feature } from "./features";
+import { cellKey, feature, type Feature } from "./features";
 import { atomsFor, learnFilter, type Atom, type Target } from "./filters";
 import { saidBands, type Hint } from "./hint";
 import { formulasFor, nameBonus, type Formula } from "./formulas";
@@ -104,7 +104,7 @@ export function align(report: Report, features: Feature[], n: number, hint: Hint
       picks.delete(j);
     }
     // A number that happens to appear in the source may still be worked out.
-    const worked = !forced?.has(j) && picks.size > 0;
+    const worked = !forced?.has(j) && (picks.size > 0 || order.length > 1);
     if (!any || (worked && report.keys[j][0]?.startsWith("#") && nameBonus(report.columns[j], options[j][0]?.column) === 0)) walk(d + 1, rc, sc, picks, cost + (any ? 2.5 : 1.5));
   };
   walk(0, new Array(report.rows).fill(0), new Int32Array(n), new Map(), 0);
@@ -173,6 +173,31 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
       c.options = all.filter((x, i) => all.findIndex((y) => y.expr === x.expr) === i).sort((x, y) => x.cost - y.cost);
     });
   };
+  /** Two rows alike in every copied column, listed in an order that isn't the file's: the figure worked out says which is which. */
+  const resolve = (a: Alignment, pools: number[][], rows: number[]): number[] | undefined => {
+    if (o.grouped || pools.every((p) => p.length < 2)) return undefined;
+    const solo = rows.map((_, i) => i).filter((i) => pools[a.reportClass[i]].length === 1);
+    if (solo.length < 4) return undefined;
+    for (let j = 0; j < report.columns.length; j++) {
+      if (a.picks.has(j) || !report.keys[j][0]?.startsWith("#") || report.keys[j].includes(UNSURE) || formulas(j, rows).length) continue;
+      const id = `solo|${j}|${solo.map((i) => rows[i]).join()}`;
+      let fs = known.get(id);
+      if (!fs) known.set(id, (fs = formulasFor(report.columns[j], solo.map((i) => report.values[j][i]), features, solo.map((i) => rows[i]), o.hint, 3, true)));
+      for (const f of fs) {
+        const all = [...new Set(pools.flat())];
+        const vs = evaluate(f.expr, features, n, all);
+        if (!vs) continue;
+        const left = pools.map((p) => p.slice());
+        const next = rows.map((_, i) => {
+          const p = left[a.reportClass[i]];
+          const at = p.findIndex((r) => cellKey(vs[r]) === report.keys[j][i]);
+          return at < 0 ? -1 : p.splice(at, 1)[0];
+        });
+        if (!next.includes(-1)) return next;
+      }
+    }
+    return undefined;
+  };
   for (const a of align(report, features, n, o.hint, o.forced)) {
     if (late()) break;
     if (plans.length > 6 && a.cost > cheapest + 4) break;
@@ -218,7 +243,10 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
       // The k-th report row of a class comes from its k-th surviving source row.
       const queue = a.need.map(() => [] as number[]);
       for (const i of kept) queue[a.classOf[i]].push(i);
-      const rows = a.reportClass.map((c) => queue[c].shift()!);
+      const pools = queue.map((q) => q.slice());
+      let rows = a.reportClass.map((c) => queue[c].shift()!);
+      const settled = resolve(a, pools, rows);
+      if (settled) rows = settled;
       const columns: { name: string; options: Formula[] }[] = [];
       let missing = 0;
       for (let j = 0; j < report.columns.length && missing < 3; j++) {
@@ -238,7 +266,9 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
       if (byGroup) order = orders[0] = { cost: 0.3 };
       const make = (pick: number[]) => {
         const cols = columns.map((c, j) => ({ name: c.name, expr: c.options[pick[j]].expr, column: c.options[pick[j]].column }));
-        const cost = t.cost + (order?.cost ?? loose) + 0.15 * a.cost + columns.reduce((s, c, j) => s + c.options[pick[j]].cost, 0);
+        // A number already at work in a column isn't a limit as well.
+        const twice = t.where?.said && [...t.where.expr.matchAll(/(?<![\w.])\d+(?:\.\d+)?/g)].some((m) => cols.some((c) => new RegExp(`(?<![\\w.])${m[0].replace(".", "\\.")}(?![\\w.])`).test(c.expr))) ? 2.5 : 0;
+        const cost = twice + t.cost + (order?.cost ?? loose) + 0.15 * a.cost + columns.reduce((s, c, j) => s + c.options[pick[j]].cost, 0);
         cheapest = Math.min(cheapest, cost);
         plans.push({ where: t.where?.expr, best: byGroup ? { ...t.best!, byGroup: true } : t.best, distinct: t.distinct || undefined, limit: t.limit, sort: order?.sort, anyOrder: !order, columns: cols, cost });
       };
@@ -321,8 +351,8 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
     // Weeks and months are listed in order on purpose.
     const dated = grouped && strict.find((k) => /^\u0000\d+$/.test(k.expr) && report.keys[Number(k.expr.slice(1))].every((v) => /^\d{4}-\d{2}/.test(v)));
     if (dated) return [{ sort: [dated.expr], cost: 0.3 }, { cost: 0.6 }];
-    const sorts = strict.map((k) => ({ sort: [k.expr], cost: (grouped && rows.length >= 3 ? 0.4 : 1.2 + few) + k.cost - 1.1 }));
-    return grouped && rows.length >= 3 && sorts.length ? [...sorts, { cost: 0.9 }] : [{ cost: 0 }, ...sorts];
+    const sorts = strict.map((k) => ({ sort: [k.expr], cost: (grouped ? 0.4 : 1.2 + few) + k.cost - 1.1 }));
+    return grouped && sorts.length ? [...sorts, { cost: 0.9 }] : [{ cost: 0 }, ...sorts];
   }
   // "Most first" may hold with ties that only a second key puts in order.
   const tied = told && single.length ? keys.filter((k) => k.cmp.every((c) => c <= 0) && !single.some((s) => s.expr === k.expr)).slice(0, 4).flatMap((a) => keys.filter((b) => b.expr.replace(/ desc$/, "") !== a.expr.replace(/ desc$/, "") && a.cmp.every((c, i) => i === 0 || c < 0 || b.cmp[i] < 0 || (b.cmp[i] === 0 && steady(i)))).slice(0, 3).map((b) => ({ sort: [a.expr, b.expr], cost: a.cost + 0.2 + b.cost * 0.3 }))) : [];

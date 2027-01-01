@@ -167,6 +167,12 @@ function shiftFn(english: (a: string[]) => string, f: (day: number, n: number) =
   };
 }
 
+/** Full months from one day to another; the last one counts once its day of the month is reached. */
+export function wholeMonths(from: number, to: number): number {
+  if (to < from) return -wholeMonths(to, from);
+  const [a, b] = [dayText(from), dayText(to)].map((t) => t.split("-").map(Number));
+  return (b[0] - a[0]) * 12 + b[1] - a[1] - (b[2] < a[2] ? 1 : 0);
+}
 export const SCALARS: Record<string, ScalarFn> = {
   num: { kind: "scalar", min: 1, max: 1, type: "number", english: ([a]) => `${a} as a number`, run: ([v]) => num(v) },
   text: { kind: "scalar", min: 1, max: 1, type: "text", english: ([a]) => `${a} as text`, run: ([v]) => txt(v) },
@@ -486,6 +492,18 @@ export const SCALARS: Record<string, ScalarFn> = {
       const x = dayOf(a, ctx),
         y = dayOf(b, ctx);
       return x === null || y === null ? null : y - x;
+    },
+  },
+  months_between: {
+    kind: "scalar",
+    min: 2,
+    max: 2,
+    type: "number",
+    english: ([a, b]) => `the number of whole months from ${a} to ${b}`,
+    run: ([a, b], ctx) => {
+      const x = dayOf(a, ctx),
+        y = dayOf(b, ctx);
+      return x === null || y === null ? null : wholeMonths(x, y);
     },
   },
   days_until: dayFn("number", (a) => `the number of days from today to ${a}`, (d, ctx) => d - today(ctx)),

@@ -136,6 +136,10 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
     });
     pools.set("line", [...lines, ...mixed]);
   }
+  // Nobody leaves before they arrive: where every row keeps two dates or times in order, so do the questions.
+  const timed = columns.filter((c) => rows.some((r) => r[c]) && rows.every((r) => r[c] === null || r[c] === "" || DATE.test(String(r[c])) || /^\d{2}:\d{2}$/.test(String(r[c]))));
+  const before = (a: string, b: string, r: Row) => r[a] === null || r[b] === null || r[a] === "" || r[b] === "" || String(r[a]) <= String(r[b]);
+  const inOrder = rows.length < 5 ? [] : timed.flatMap((a) => timed.filter((b) => b !== a && rows.filter((r) => r[a] && r[b]).length > 4 && rows.every((r) => before(a, b, r)) && rows.some((r) => String(r[a]) < String(r[b]))).map((b) => [a, b]));
   const out: { row: Row; changes: number; replaces?: number }[] = rows.slice(0, 12).map((r) => ({ row: fresh(r), changes: 0 }));
   for (let k = 0; k < 260; k++) {
     const row = fresh(pick(rows));
@@ -149,6 +153,7 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
       const v = later(row[g.a], (pick([...marks].filter((m) => m >= 0 && m < 1000)) + pick([0, 0, 0, 1, -1])) * g.unit);
       if (v !== null) row[g.b] = v;
     }
+    if (inOrder.some(([a, b]) => !before(a, b, row))) continue;
     out.push({ row, changes: n });
   }
   if (only.length)

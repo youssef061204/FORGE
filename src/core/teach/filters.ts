@@ -127,6 +127,15 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
 
   const period = /\b(this|current) (month|week|year)\b/i.exec(hint.text)?.[2].toLowerCase();
   const lastMonth = /\b(last|previous) month\b/i.test(hint.text);
+  // "Outside 6.5 to 8.5", "between 10 and 20".
+  for (const r of hint.ranges ?? [])
+    for (const f of features) {
+      if (!f.nums || f.test || !(f.column || /_between\(|_until\(/.test(f.expr))) continue;
+      const e = f.column ? `num(${f.expr})` : f.expr;
+      const v = f.nums;
+      if (r.out) add(`(${e} < ${r.from} or ${e} > ${r.to})`, (j) => v[j] !== null && (v[j]! < r.from || v[j]! > r.to), 2 + 0.4 * (f.cost - 1), f.expr, true);
+      else add(`(${e} >= ${r.from} and ${e} <= ${r.to})`, (j) => v[j] !== null && v[j]! >= r.from && v[j]! <= r.to, 2 + 0.4 * (f.cost - 1), f.expr, true);
+    }
   for (const f of features) {
     const c = f.cost - 1;
     if (f.test) {
@@ -355,7 +364,7 @@ export function learnFilter(atoms: Atom[], target: Target, keep = 8, hint: Hint 
     const same = new Set(xs.map((x) => x.uses)).size < xs.length ? -0.5 : 0;
     return { expr: xs.map((x) => (word === "or" && / and /.test(x.expr) ? `(${x.expr})` : x.expr)).join(` ${word} `), bits, cost: xs.reduce((s, x) => s + x.cost, 0) + (xs.length - 1) * (word === "and" ? 0.8 : 1.6) + same, uses: xs[0].uses };
   };
-  const short = wide.slice(0, 260);
+  const short = wide.length > 90 ? [...wide].sort((a, b) => a.cost - b.cost).slice(0, 260) : wide;
   const tmp = new Uint32Array(w);
   if (found.length < keep || found[0]?.cost > 5)
     for (let a = 0; a < short.length; a++)

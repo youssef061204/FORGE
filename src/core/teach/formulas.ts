@@ -259,6 +259,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     floored(pairs);
     stepped(pairs);
     solved();
+    topped(pairs);
     if (found.length && Math.min(...found.map((f) => f.cost)) < 7.5) return;
     if (k > (quick ? 3 : 1) && k <= MAX_TRIPLE_ROWS) {
       const small = top.slice(0, 12);
@@ -328,6 +329,15 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
     }
     /** Whole months, whole boxes: divided and rounded down or up. */
     function floored(pairs: Num[]) {
+      // "1.80 for every hour or part of an hour."
+      if (spread)
+        for (const e of [...top.slice(0, 10), ...base.filter((b) => /_between\(/.test(b.expr))])
+          for (const n of new Set([60, 7, 30, ...[...hint.numbers].filter((h) => h > 1)]))
+            for (const [name, g] of [["ceil", (x: number) => Math.ceil(x - 1e-9)], ["floor", (x: number) => Math.floor(x + 1e-9)]] as const) {
+              const v = e.v.map((x) => g(x / n));
+              if (v.every((x) => x === v[0])) continue;
+              scaled({ expr: `${name}(${wrap(e)} / ${n})`, v, cost: e.cost + 1 + (hint.numbers.has(n) || n === 60 ? 0 : 1), simple: true });
+            }
       if (D !== 0 || !spread) return;
       for (const e of [...top, ...pairs.slice(0, 60)])
         for (const n of new Set([...[...hint.numbers].filter((h) => h > 1), 7, 30, 365, 12, 60, 365.25, 10, 100])) {
@@ -381,6 +391,24 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
             check({ expr: add ? `${wrap(e)} + if(${a.expr}, ${some.c}, ${rest.c})` : `${wrap(e)} * if(${a.expr}, ${some.c}, ${rest.c})`, v: e.v.map((x, i) => (add ? x + (on.has(i) ? some.c : rest.c) : x * (on.has(i) ? some.c : rest.c))), cost: e.cost + a.cost + 1.2 + pct, simple: false });
           }
         }
+      }
+    }
+    /** "Nights at the room rate, and 9 a night more with breakfast": a product, plus a rate for each kind of row. */
+    function topped(pairs: Num[]) {
+      if (!spread || holes || k < 6) return;
+      const cols = base.filter((b) => b.v.some((x) => x !== b.v[0])).slice(0, 6);
+      const kindsOf = features.filter((f) => f.column && !f.nums && !f.days).map((f) => ({ f, kinds: [...new Set(rows.map((r) => f.keys[r]))] })).filter((q) => q.kinds.length > 1 && q.kinds.length < 5 && !q.kinds.includes(""));
+      const end = Date.now() + 400;
+      for (const e of pairs.filter((p) => / \* /.test(p.expr) && !/sum\(|mean\(|max\(/.test(p.expr)).sort((a, b) => a.cost - b.cost).slice(0, 40)) {
+        const left = yv.map((y, i) => y - e.v[i]);
+        for (const { f, kinds } of kindsOf)
+          for (const by of [undefined, ...cols.filter((c) => e.expr.includes(c.expr))]) {
+            if (Date.now() > end) return;
+            const cs = rates(kinds.map((q) => Float64Array.from(rows, (r, i) => (f.keys[r] === q ? (by ? by.v[i] : 1) : 0))), left, half);
+            if (!cs || new Set(cs).size < 2 || cs.some((c) => weight(c) > 3)) continue;
+            const pick = choice(f, kinds, cs);
+            check({ expr: `${e.expr} + ${by ? `${wrap(by)} * ` : ""}${pick}`, v: e.v.map((x, i) => x + cs[kinds.indexOf(f.keys[rows[i]])] * (by ? by.v[i] : 1)), cost: e.cost + 1.4 + (by?.cost ?? 0.6) * 0.5 + cs.reduce((s, c) => s + (c === 0 || hint.numbers.has(c) ? 0.2 : 0.8 + 0.5 * weight(c)), 0), simple: false });
+          }
       }
     }
     /** A rate for each column plus a fixed part, or a rate that depends on a category. */
@@ -472,9 +500,24 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
           ([["num(X) / 1000", (x: number) => String(Number((x / 1000).toPrecision(12)))], ["round(num(X) / 1000)", (x: number) => String(roundTo(x / 1000, 0))], ["round(num(X))", (x: number) => String(roundTo(x, 0))], ["fixed(num(X), 2)", (x: number) => roundTo(x, 2).toFixed(2)], ["fixed(num(X), 0, ',')", (x: number) => roundTo(x, 0).toLocaleString("en-US")]] as [string, (x: number) => string][]).map(([e, g]) => ({ f: Object.assign(Object.create(f) as Feature, { expr: e.replace("X", f.expr), cost: f.cost + 1.2 }), t: rows.map((r) => g(f.nums![r]!)) })),
         ),
       )
-      .filter((p) => p.t.some((t) => t !== "") && new Set(p.t).size > (m > 2 ? 1 : 0) && want.some((w, i) => p.t[i] !== "" && w.includes(p.t[i])))
+      .filter((p) => p.t.some((t) => t !== "") && (new Set(p.t).size > (m > 2 ? 1 : 0) || (p.f.column && p.t[0].length > 3 && new Set(p.f.keys).size > 1)) && want.some((w, i) => p.t[i] !== "" && w.includes(p.t[i])))
       .sort((a, b) => a.f.cost - b.f.cost)
       .slice(0, 40);
+    // "1h 05m", "12:07": a number of minutes or seconds written as a time.
+    const spans: Feature[] = [...features.filter((f) => f.nums && (f.column || /_between\(/.test(f.expr))).slice(0, 12), ...clockGaps(features).map((g) => feature(g.expr, g.minutes, 2.5))];
+    for (const f of spans) {
+      const x = rows.map((r) => f.nums![r]);
+      if (x.some((v) => v === null || v < 0 || !Number.isInteger(v)) || Math.max(...(x as number[])) < 60) continue;
+      const e = f.column ? `num(${f.expr})` : f.expr;
+      const two = (s: string) => `right(concat('0', ${s}), 2)`;
+      for (const [expr, g] of [[`floor(${e} / 60)`, (v: number) => Math.floor(v / 60)], [`${e} % 60`, (v: number) => v % 60], [`floor(${e} / 3600)`, (v: number) => Math.floor(v / 3600)], [`floor(${e} % 3600 / 60)`, (v: number) => Math.floor((v % 3600) / 60)]] as const) {
+        const v = (x as number[]).map(g);
+        const plain = v.map(String);
+        const wide = v.map((n) => String(n).padStart(2, "0"));
+        if (want.every((w, i) => w.includes(plain[i]))) parts.push({ f: Object.assign(Object.create(f) as Feature, { expr, cost: f.cost + 1 }), t: plain });
+        if (v.every((n) => n < 100) && want.every((w, i) => w.includes(wide[i]))) parts.push({ f: Object.assign(Object.create(f) as Feature, { expr: two(expr), cost: f.cost + (/%/.test(expr) ? 0.9 : 1.2) }), t: wide });
+      }
+    }
     // "ASH, Ari": a part in capitals.
     for (const f of features.filter((x) => !x.nums && !x.days).slice(0, 60)) {
       const t = rows.map((r) => String(f.values[r] ?? "").toUpperCase());
@@ -498,7 +541,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
         while (k < common.length && common[k] === rest[k]) k++;
         common = common.slice(0, k);
       }
-      for (let n = common.length; n > 0 && n > common.length - 12; n--) walk(at.map((x) => x + n), [...acc, quoteText(common.slice(0, n))], cost + 1 + 0.06 * n + (n === common.length ? 0 : 0.5), used);
+      for (let n = common.length; n > 0 && n > common.length - 12; n--) walk(at.map((x) => x + n), [...acc, quoteText(common.slice(0, n))], cost + 1 + 0.06 * n + (n === common.length ? 0 : 0.5) + (/\d{4}-\d\d-\d\d/.test(common.slice(0, n)) ? 4 : 0), used);
     };
     // The same words in another case: "Ada Lowe" to "LOWE".
     for (const f of features) {
@@ -506,6 +549,21 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       const t = rows.map((r) => String(f.values[r] ?? ""));
       if (want.every((w, i) => w === t[i].toUpperCase())) push(`upper(${f.expr})`, f.cost + 1);
       else if (want.every((w, i) => w === t[i].toLowerCase())) push(`lower(${f.expr})`, f.cost + 1);
+    }
+    // The same words with something fixed taken out: "Echo (live)" to "Echo".
+    for (const f of features) {
+      if (!f.column || f.nums || f.days) continue;
+      const t = rows.map((r) => String(f.values[r] ?? ""));
+      const at = t.findIndex((x, i) => x.length > want[i].length && want[i] !== "");
+      if (at < 0) continue;
+      let p = 0;
+      while (p < want[at].length && t[at][p] === want[at][p]) p++;
+      const size = t[at].length - want[at].length;
+      for (let q = p; q >= Math.max(0, p - size); q--) {
+        const out = t[at].slice(q, q + size);
+        if (t[at].slice(0, q) + t[at].slice(q + size) !== want[at]) continue;
+        if (t.every((x, i) => x.replaceAll(out, "") === want[i])) { push(`replace(${f.expr}, ${quoteText(out)}, '')`, f.cost + 2 + 0.05 * size); break; }
+      }
     }
     // Initials: the first letter of each word.
     for (const f of features.filter((x) => x.column && !x.nums && !x.days)) {

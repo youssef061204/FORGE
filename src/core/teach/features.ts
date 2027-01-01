@@ -3,7 +3,7 @@
  * readings of it (the month of a date, the part before a comma). Each feature
  * keeps the expression that FORGE's own language would use for it.
  */
-import { readDate, SCALARS } from "../recipe/functions";
+import { readDate, SCALARS, wholeMonths } from "../recipe/functions";
 import { clockMinutes } from "../recipe/time";
 import { dayText, toDay, toNumber, toText } from "../recipe/values";
 import { printName, quoteText } from "../recipe/expr";
@@ -312,7 +312,8 @@ export function clockFeatures(base: Feature[], now: string | undefined): Feature
   ]);
   const since = dates.map((f) => feature(`days_between(${f.expr}, today())`, f.days!.map((d) => (d === null ? null : today - d)), 2.35));
   const ages = dates.map((f) => feature(`floor(days_between(${f.expr}, today()) / 365.25)`, f.days!.map((d) => (d === null ? null : Math.floor((today - d) / 365.25))), 3.2));
-  return [...since, ...ages, ...birthdays, ...dates.map((f) => feature(`days_until(${f.expr})`, f.days!.map((d) => (d === null ? null : d - today)), 2.3)), ...same, ...before];
+  const months = dates.map((f) => feature(`months_between(${f.expr}, today())`, f.days!.map((d) => (d === null ? null : wholeMonths(d, today))), 3.1));
+  return [...since, ...ages, ...months, ...birthdays, ...dates.map((f) => feature(`days_until(${f.expr})`, f.days!.map((d) => (d === null ? null : d - today)), 2.3)), ...same, ...before];
 }
 
 /** Minutes from one column of bare times to another, past midnight when it ends earlier. */
