@@ -455,7 +455,7 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
       .concat(
         // 250000 written as 250k, 12.5 as 12.50.
         features.filter((f) => f.column && f.nums && rows.every((r) => f.nums![r] !== null)).slice(0, 8).flatMap((f) =>
-          ([["num(X) / 1000", (x: number) => String(Number((x / 1000).toPrecision(12)))], ["round(num(X) / 1000)", (x: number) => String(roundTo(x / 1000, 0))], ["round(num(X))", (x: number) => String(roundTo(x, 0))], ["fixed(num(X), 2)", (x: number) => roundTo(x, 2).toFixed(2)], ["fixed(num(X), 0, ',')", (x: number) => roundTo(x, 0).toLocaleString("en-US")]] as [string, (x: number) => string][]).map(([e, g]) => ({ f: { ...f, expr: e.replace("X", f.expr), cost: f.cost + 1.2 }, t: rows.map((r) => g(f.nums![r]!)) })),
+          ([["num(X) / 1000", (x: number) => String(Number((x / 1000).toPrecision(12)))], ["round(num(X) / 1000)", (x: number) => String(roundTo(x / 1000, 0))], ["round(num(X))", (x: number) => String(roundTo(x, 0))], ["fixed(num(X), 2)", (x: number) => roundTo(x, 2).toFixed(2)], ["fixed(num(X), 0, ',')", (x: number) => roundTo(x, 0).toLocaleString("en-US")]] as [string, (x: number) => string][]).map(([e, g]) => ({ f: Object.assign(Object.create(f) as Feature, { expr: e.replace("X", f.expr), cost: f.cost + 1.2 }), t: rows.map((r) => g(f.nums![r]!)) })),
         ),
       )
       .filter((p) => p.t.some((t) => t !== "") && new Set(p.t).size > (m > 2 ? 1 : 0) && want.some((w, i) => p.t[i] !== "" && w.includes(p.t[i])))

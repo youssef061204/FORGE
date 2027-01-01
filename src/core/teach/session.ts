@@ -2,7 +2,7 @@
 import { profileTable, schemaOf } from "../profile";
 import type { InputSchemas } from "../recipe/engine";
 import type { Table } from "../table";
-import { agreeing, keyOfTable, nextQuestion, type Question, type Settled } from "./ask";
+import { agreeing, keyOfTable, nextQuestion, smallQuestion, type Question, type Settled } from "./ask";
 import { hintFrom } from "./hint";
 import { learn, readReport, type Lesson, type TeachInput, type TeachReport } from "./learn";
 
@@ -30,7 +30,9 @@ export function begin(inputs: TeachInput[], report: TeachReport, o: { hint?: str
   return { ...s, question: ask(s) };
 }
 
-const ask = (s: Session) => nextQuestion(s.lessons, s.grown.inputs, schemasOf(s.inputs), { now: s.now, hint: hintFrom(s.hint ?? ""), seed: s.asked + 1 });
+/** Past this many rows, questions are about a handful of them. */
+const LONG = 40;
+const ask = (s: Session) => (s.inputs.some((i) => i.table.rows.length > LONG) ? smallQuestion : nextQuestion)(s.lessons, s.grown.inputs, schemasOf(s.inputs), { now: s.now, hint: hintFrom(s.hint ?? ""), seed: s.asked + 1 });
 
 /** Takes one answer in. The answered row joins the example, so the search sees it too. */
 export function answer(s: Session, a: Answer): Session {
@@ -49,12 +51,13 @@ export function answer(s: Session, a: Answer): Session {
   if (table) {
     const chosen = a !== "none" && "option" in a ? q.options[a.option].key : keyOfTable(table);
     settled.push({ tables: q.tables, key: chosen });
-    grown = { inputs: s.inputs.map((i) => ({ ...i, table: q.tables[i.slot] })), report: { ...s.report, table } };
+    if (!q.small) grown = { inputs: s.inputs.map((i) => ({ ...i, table: q.tables[i.slot] })), report: { ...s.report, table } };
   } else settled.push({ tables: q.tables, not: q.options.map((x) => x.key) });
   const kept = agreeing(s.lessons, settled, schemas, s.now);
   const original = { columns: readReport(s.report).table.columns };
   const fits = !table || original.columns.join("\u0001") === table.columns.join("\u0001") || readReport(s.report, true).table.columns.join("\u0001") === table.columns.join("\u0001");
-  const again = fits ? learn(grown.inputs, grown.report, { hint: s.hint, now: s.now, keep: KEEP, settled, budgetMs: 3000, original: { inputs: s.inputs, report: s.report } }).lessons : [];
+  // The rules left over are enough, unless none is.
+  const again = fits && (!q.small || !kept.length) ? learn(grown.inputs, grown.report, { hint: s.hint, now: s.now, keep: KEEP, settled, budgetMs: 3000, original: { inputs: s.inputs, report: s.report } }).lessons : [];
   const seen = new Set<string>();
   const lessons = [...again, ...kept].filter((l) => {
     const k = JSON.stringify(l.recipe);

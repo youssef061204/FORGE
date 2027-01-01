@@ -37,7 +37,8 @@ function kindOf(v: Json): Kind {
   if (typeof v === "object") return "object";
   const t = v.trim();
   if (!t) return "empty";
-  try {
+  // Most text can be turned away without trying: throwing an error for each cell is slow.
+  if (/^[+\-.\d$€£¥]/.test(t) && !/^\d{4}-\d/.test(t)) try {
     const n = toNumber(t);
     if (n !== null && /^[+-]?[\d.,]+%?$|^[$€£¥]/.test(t)) return Number.isInteger(n) && !t.includes(".") ? "integer" : "number";
   } catch {

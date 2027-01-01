@@ -315,17 +315,28 @@ export function learnFilter(atoms: Atom[], target: Target, keep = 8, hint: Hint 
   const { n, classOf, need, distinct } = target;
   const outside = pack(n, (i) => classOf[i] < 0);
   const w = outside.length;
-  const counts = new Int32Array(need.length);
-  /** 0 when too few rows survive, 1 when enough, 2 when exactly right among the insiders. */
+  const members: number[][] = need.map(() => []);
+  for (let i = 0; i < n; i++) if (classOf[i] >= 0) members[classOf[i]].push(i);
+  const classes = need.map((_, c) => c).sort((a, b) => members[a].length - members[b].length);
+  /** 0 when too few rows survive, 1 when enough, 2 when exactly right among the insiders. Stops counting once it knows. */
   const inside = (b: Uint32Array): 0 | 1 | 2 => {
-    counts.fill(0);
-    for (let i = 0; i < n; i++) if (classOf[i] >= 0 && has(b, i)) counts[classOf[i]]++;
     let exact = true;
-    for (let c = 0; c < need.length; c++) {
-      if (counts[c] < (distinct ? 1 : need[c])) return 0;
-      if (!distinct && counts[c] !== need[c]) exact = false;
+    for (const c of classes) {
+      let k = 0;
+      const enough = distinct ? 1 : need[c] + (exact ? 1 : 0);
+      for (const i of members[c]) if (has(b, i) && ++k >= enough) break;
+      if (k < (distinct ? 1 : need[c])) return 0;
+      if (!distinct && k !== need[c]) exact = false;
     }
     return exact ? 2 : 1;
+  };
+  const right = (b: Uint32Array): boolean => {
+    for (const c of classes) {
+      let k = 0;
+      for (const i of members[c]) if (has(b, i) && ++k > (distinct ? 0 : need[c])) break;
+      if (distinct ? !k : k !== need[c]) return false;
+    }
+    return true;
   };
   const clear = (b: Uint32Array) => {
     for (let k = 0; k < w; k++) if (b[k] & outside[k]) return false;
@@ -353,7 +364,7 @@ export function learnFilter(atoms: Atom[], target: Target, keep = 8, hint: Hint 
         for (let k = 0; k < w && !bad; k++) bad = short[a].bits[k] & short[b].bits[k] & outside[k];
         if (bad) continue;
         for (let k = 0; k < w; k++) tmp[k] = short[a].bits[k] & short[b].bits[k];
-        if (inside(tmp) === 2) found.push(join([short[a], short[b]], "and"));
+        if (right(tmp)) found.push(join([short[a], short[b]], "and"));
         if (found.length > 6000) break;
       }
   if (!found.length) {
@@ -368,7 +379,7 @@ export function learnFilter(atoms: Atom[], target: Target, keep = 8, hint: Hint 
           for (let k = 0; k < w && !bad; k++) bad = tmp[k] & top[c].bits[k] & outside[k];
           if (bad) continue;
           const three = join([top[a], top[b], top[c]], "and");
-          if (inside(three.bits) === 2) found.push(three);
+          if (right(three.bits)) found.push(three);
           if (found.length > 40) break outer;
         }
       }
@@ -378,7 +389,7 @@ export function learnFilter(atoms: Atom[], target: Target, keep = 8, hint: Hint 
     for (let a = 0; a < tight.length; a++)
       for (let b = a + 1; b < tight.length; b++) {
         for (let k = 0; k < w; k++) tmp[k] = tight[a].bits[k] | tight[b].bits[k];
-        if (inside(tmp) === 2) found.push(join([tight[a], tight[b]], "or"));
+        if (right(tmp)) found.push(join([tight[a], tight[b]], "or"));
         if (found.length > 600) break;
       }
   }
@@ -393,7 +404,7 @@ export function learnFilter(atoms: Atom[], target: Target, keep = 8, hint: Hint 
         for (let k = 0; k < w && !bad; k++) bad = named[a].bits[k] & named[b].bits[k] & named[c].bits[k] & outside[k];
         if (bad) continue;
         const three = join([named[a], named[b], named[c]], "and");
-        if (inside(three.bits) === 2) found.push({ ...three, cost: three.cost - 1.5 });
+        if (right(three.bits)) found.push({ ...three, cost: three.cost - 1.5 });
       }
     }
   // Conditions the sentence names that change nothing in this file, but may in the next one.
@@ -408,7 +419,7 @@ export function learnFilter(atoms: Atom[], target: Target, keep = 8, hint: Hint 
       const n = /-?\d+(?:\.\d+)?$/.exec(a.expr)?.[0].replace("-", "");
       if (n ? new RegExp(`(?<![\\d.])${n}(?![\\d.])`).test(f.expr) : f.expr.includes(a.uses)) continue;
       for (let k = 0; k < w; k++) tmp[k] = f.bits[k] & a.bits[k];
-      if (inside(tmp) === 2) more.push({ ...join([f, a], "and"), cost: f.cost + Math.max(0.3, a.cost * 0.3) + (n && hint.numbers.size && !hint.near?.get(Number(n)) ? 1.2 : 0) });
+      if (right(tmp)) more.push({ ...join([f, a], "and"), cost: f.cost + Math.max(0.3, a.cost * 0.3) + (n && hint.numbers.size && !hint.near?.get(Number(n)) ? 1.2 : 0) });
     }
    found.push(...more);
    from = more.sort((a, b) => a.cost - b.cost).slice(0, 12);

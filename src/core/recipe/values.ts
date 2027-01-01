@@ -202,8 +202,14 @@ export function toDay(value: Json): number | null {
   return Math.round(ms / 86400000);
 }
 
+const dayTexts = new Map<number, string>();
 export function dayText(day: number): string {
-  return new Date(day * 86400000).toISOString().slice(0, 10);
+  let s = dayTexts.get(day);
+  if (s === undefined) {
+    s = new Date(day * 86400000).toISOString().slice(0, 10);
+    if (dayTexts.size < 50_000) dayTexts.set(day, s);
+  }
+  return s;
 }
 
 export function asList(value: Json): Json[] {

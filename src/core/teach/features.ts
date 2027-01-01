@@ -30,6 +30,8 @@ export function cellKey(v: Json | undefined): string {
   if (typeof v === "number") return "#" + numKey(v);
   if (typeof v === "boolean") return v ? "true" : "false";
   if (typeof v === "object") return JSON.stringify(v);
+  const c0 = v.charCodeAt(0);
+  if ((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122)) return v;
   const t = v.trim();
   if (!t) return "";
   const c = t.charCodeAt(0);
@@ -87,25 +89,51 @@ const DATE = /^(?:\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[
 export function daysOf(values: Json[]): (number | null)[] | undefined {
   let some = false;
   const out: (number | null)[] = new Array(values.length);
+  const known = new Map<string, number | null>();
   for (let i = 0; i < values.length; i++) {
     const v = values[i];
     if (!filled(v)) {
       out[i] = null;
       continue;
     }
-    if (typeof v !== "string" || !DATE.test(v.trim())) return undefined;
-    try {
-      out[i] = toDay(v.trim().slice(0, 10).trim());
-    } catch {
-      return undefined;
+    if (typeof v !== "string") return undefined;
+    let day = known.get(v);
+    if (day === undefined) {
+      if (!DATE.test(v.trim())) return undefined;
+      try {
+        day = toDay(v.trim().slice(0, 10).trim());
+      } catch {
+        return undefined;
+      }
+      known.set(v, day);
     }
+    out[i] = day;
     some = true;
   }
   return some ? out : undefined;
 }
 
+/** Keys, numbers and dates are worked out when first asked for: on a long file most readings never need them. */
+class Reading implements Feature {
+  test?: boolean;
+  private k?: string[];
+  private n?: (number | null)[] | null;
+  private d?: (number | null)[] | null;
+  constructor(public expr: string, readonly values: Json[], public cost: number, readonly column?: string) {}
+  get keys() {
+    return (this.k ??= this.values.map(cellKey));
+  }
+  get nums() {
+    if (this.n === undefined) this.n = numbersOf(this.values) ?? null;
+    return this.n ?? undefined;
+  }
+  get days() {
+    if (this.d === undefined) this.d = daysOf(this.values) ?? null;
+    return this.d ?? undefined;
+  }
+}
 export function feature(expr: string, values: Json[], cost: number, column?: string): Feature {
-  return { expr, values, keys: values.map(cellKey), cost, column, nums: numbersOf(values), days: daysOf(values) };
+  return new Reading(expr, values, cost, column);
 }
 
 const WEEKDAYS = ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"];
@@ -256,27 +284,29 @@ export function spelledDates(base: Feature[], wanted: Set<string>): Feature[] {
   const out: Feature[] = [];
   for (const f of base) {
     if (!f.column || !f.days) continue;
+    const different = new Set(f.values);
     for (const p of PATTERNS) {
-      const vs = f.values.map((v) => (v === null || v === "" ? null : (SCALARS.format_date.run!([v, p], { now: "1970-01-01T00:00:00Z" }) as string)));
-      if (vs.some((v) => v !== null && wanted.has(v))) out.push(feature(`format_date(${f.expr}, '${p}')`, vs, 2.2));
+      const as = new Map([...different].map((v) => [v, v === null || v === "" ? null : (SCALARS.format_date.run!([v, p], { now: "1970-01-01T00:00:00Z" }) as string)]));
+      if ([...as.values()].some((v) => v !== null && wanted.has(v))) out.push(feature(`format_date(${f.expr}, '${p}')`, f.values.map((v) => as.get(v)!), 2.2));
     }
   }
   return out;
 }
 
+const yes = (f: Feature): Feature => Object.assign(f, { test: true });
 export function clockFeatures(base: Feature[], now: string | undefined): Feature[] {
   if (!now) return [];
   const today = toDay(now.slice(0, 10))!;
   const dates = base.filter((f) => f.days && f.column);
   const key = { month_key: (d: number) => dayText(d).slice(0, 7), year: (d: number) => dayText(d).slice(0, 4), week_start: (d: number) => String(Math.floor((d + 3) / 7)) };
   const same = dates.slice(0, 4).flatMap((f) =>
-    (Object.keys(key) as (keyof typeof key)[]).map((k) => ({ ...feature(`${k}(${f.expr}) == ${k}(today())`, f.days!.map((d) => d !== null && key[k](d) === key[k](today)), 2.6), test: true })),
+    (Object.keys(key) as (keyof typeof key)[]).map((k) => yes(feature(`${k}(${f.expr}) == ${k}(today())`, f.days!.map((d) => d !== null && key[k](d) === key[k](today)), 2.6))),
   );
-  const before = dates.slice(0, 4).map((f) => ({ ...feature(`month_key(${f.expr}) == month_key(add_days(today(), -day(today())))`, f.days!.map((d) => d !== null && key.month_key(d) === key.month_key(today - Number(now.slice(8, 10)))), 3), test: true }));
+  const before = dates.slice(0, 4).map((f) => yes(feature(`month_key(${f.expr}) == month_key(add_days(today(), -day(today())))`, f.days!.map((d) => d !== null && key.month_key(d) === key.month_key(today - Number(now.slice(8, 10)))), 3)));
   const month = Number(now.slice(5, 7));
   const birthdays = dates.slice(0, 4).flatMap((f) => [
-    { ...feature(`month(${f.expr}) == month(today())`, f.days!.map((d) => d !== null && Number(dayText(d).slice(5, 7)) === month), 2.8), test: true },
-    { ...feature(`right(date(${f.expr}), 5) == right(today(), 5)`, f.days!.map((d) => d !== null && dayText(d).slice(5) === now.slice(5, 10)), 3.2), test: true },
+    yes(feature(`month(${f.expr}) == month(today())`, f.days!.map((d) => d !== null && Number(dayText(d).slice(5, 7)) === month), 2.8)),
+    yes(feature(`right(date(${f.expr}), 5) == right(today(), 5)`, f.days!.map((d) => d !== null && dayText(d).slice(5) === now.slice(5, 10)), 3.2)),
   ]);
   const since = dates.map((f) => feature(`days_between(${f.expr}, today())`, f.days!.map((d) => (d === null ? null : today - d)), 2.35));
   const ages = dates.map((f) => feature(`floor(days_between(${f.expr}, today()) / 365.25)`, f.days!.map((d) => (d === null ? null : Math.floor((today - d) / 365.25))), 3.2));

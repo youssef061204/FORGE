@@ -217,7 +217,7 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
       if (hint.order !== "some" && by.endsWith(" desc") !== (hint.order === "down")) d += 2;
       const name = plainWords(by.replace(/ desc$/, "").replace(/^num\(|\)$/g, ""));
       const spoken = plainWords(hint.orderWords ?? "");
-      if (spoken.some((w) => w.length > 3 && hint.allColumns?.some((c) => plainWords(c).includes(w))) && !name.some((w) => spoken.some((x) => x === w || x === `${w}s` || w === `${x}s`))) d += 1;
+      if (spoken.some((w) => w.length > 3 && [...(hint.allColumns ?? []), ...recipe.outputs.flatMap((o) => (o.kind === "file" ? (o.columns ?? []) : []))].some((c) => plainWords(c).includes(w))) && !name.some((w) => spoken.some((x) => x === w || x === `${w}s` || w === `${x}s`))) d += 1;
     }
   } else if (last?.op === "sort" && !/"limit"/.test(text) && hint.text && !/month|week|year|date|day/i.test(last.by[0])) d += 0.8;
   if (hint.ties && !(last?.op === "sort" && last.by.length > 1)) d += 1.5;

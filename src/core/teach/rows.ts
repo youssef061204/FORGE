@@ -156,7 +156,7 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
         for (const w of learnFilter(atomsFor(filterFeatures, loose, o.hint), loose, 24, o.hint)) tries.push({ where: w, distinct: true, cost: w.cost + 1 });
       }
     }
-    if (o.best && enough && (spare || outsiders)) tries.push(...bestRows(a, features, n, filterFeatures, o.hint));
+    if (o.best && enough && (spare || outsiders)) tries.push(...bestRows(a, features, n, filterFeatures, o.hint, late));
     tries.sort((x, y) => x.cost - y.cost);
     for (const t of tries.slice(0, Math.max(70, o.keep ?? 0))) {
       if (late()) break;
@@ -301,16 +301,22 @@ function topRows(a: Alignment, report: Report, features: Feature[], n: number, h
 }
 
 /** "The latest order of each customer": one row per group, chosen by a sort. */
-function bestRows(a: Alignment, features: Feature[], n: number, filterFeatures: Feature[], hint: Hint) {
+const variety = new WeakMap<Feature, number>();
+/** How many different values a reading has. */
+const kindsOf = (f: Feature) => variety.get(f) ?? (variety.set(f, new Set(f.keys).size), variety.get(f)!);
+function bestRows(a: Alignment, features: Feature[], n: number, filterFeatures: Feature[], hint: Hint, late: () => boolean) {
   const out: { bits: Uint8Array; best: { by: string[]; sort: string; byGroup?: boolean; n?: number }; firsts: number[]; where?: Atom; distinct: boolean; cost: number }[] = [];
   const plain = features.filter((f) => f.column).slice(0, 20);
   const groups: Feature[][] = [...plain.map((f) => [f]), ...plain.slice(0, 7).flatMap((f, i) => plain.slice(i + 1, 7).map((g) => [f, g]))];
   const loose: Target = { n, classOf: a.classOf, need: a.need, distinct: false };
   const wheres: (Atom | undefined)[] = [undefined, ...atomsFor(filterFeatures.filter((f) => f.column), loose, hint).filter((x) => x.cost < 4.5).slice(0, 40)];
   for (const where of wheres) {
-    if (where && out.length) break;
+    if ((where && out.length) || late()) break;
     const ok = (i: number) => !where || (where.bits[i >> 5] >>> (i & 31)) & 1;
     for (const g of groups) {
+      // One report row for each group: a column with more values than that, or too few, can't be it.
+      if (!where && (g.some((f) => kindsOf(f) > a.reportClass.length) || g.reduce((s, f) => s * kindsOf(f), 1) < a.reportClass.length)) continue;
+      if (where && g.reduce((s, f) => s * kindsOf(f), 1) < a.reportClass.length) continue;
       const ids = new Map<string, number[]>();
       for (let i = 0; i < n; i++) {
         if (!ok(i)) continue;
@@ -348,8 +354,14 @@ function bestRows(a: Alignment, features: Feature[], n: number, filterFeatures: 
   // "The two biggest orders of each customer."
   if (a.reportClass.length > 2)
     for (const g of groups.slice(0, 12)) {
+      if (late() || g.some((f) => kindsOf(f) > a.reportClass.length)) continue;
       const ids = new Map<string, number[]>();
-      for (let i = 0; i < n; i++) ids.set(g.map((f) => f.keys[i]).join("\u0001"), [...(ids.get(g.map((f) => f.keys[i]).join("\u0001")) ?? []), i]);
+      for (let i = 0; i < n; i++) {
+        const k = g.map((f) => f.keys[i]).join("\u0001");
+        const rows = ids.get(k);
+        if (rows) rows.push(i);
+        else ids.set(k, [i]);
+      }
       for (const most of [2, 3, 5, 10]) {
         if (ids.size < 2 || [...ids.values()].reduce((s, r) => s + Math.min(most, r.length), 0) !== a.reportClass.length || ![...ids.values()].some((r) => r.length > most)) continue;
         for (const s of plain) {

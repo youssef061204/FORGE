@@ -12,7 +12,7 @@ import type { Lesson, TeachInput } from "./learn";
 
 /** What the report would show for the file with one more row. */
 export type Option = { rows: Row[]; columns: string[]; key: string; weight: number };
-export type Question = { slot: string; row: Row; /** how many rows like this one, when one alone would settle nothing */ times?: number; /** the row this one stands in for; otherwise it is an extra row */ replaces?: number; tables: Record<string, Table>; options: Option[] };
+export type Question = { slot: string; row: Row; /** how many rows like this one, when one alone would settle nothing */ times?: number; /** the row this one stands in for; otherwise it is an extra row */ replaces?: number; /** asked about a file of just these few rows, because the real one is too long to check by eye */ small?: true; /** how evenly the rules are split, in bits */ score?: number; tables: Record<string, Table>; options: Option[] };
 /** A settled question: these files must give this report. */
 export type Settled = { tables: Record<string, Table>; key?: string; not?: string[] };
 
@@ -173,12 +173,48 @@ export function nextQuestion(lessons: Lesson[], inputs: TeachInput[], schemas: I
       const options = [...groups.values()].sort((a, b) => b.weight - a.weight);
       const entropy = options.reduce((s, g) => s - (g.weight / all) * Math.log2(g.weight / all), 0);
       const score = entropy - 0.03 * c.changes - 0.05 * Math.max(0, options.length - 2);
-      if (!pickOf || score > pickOf.score) pickOf = { score, q: { slot: input.slot, row: c.row, ...(times > 1 ? { times } : {}), replaces: c.replaces, tables: changed, options: options.slice(0, 4).map((g) => ({ ...g, weight: g.weight / all })) } };
+      if (!pickOf || score > pickOf.score) pickOf = { score, q: { score, slot: input.slot, row: c.row, ...(times > 1 ? { times } : {}), replaces: c.replaces, tables: changed, options: options.slice(0, 4).map((g) => ({ ...g, weight: g.weight / all })) } };
     }
   }
   }
   if (!pickOf || pickOf.q.options[0].weight > (o.sure ?? 0.97)) return undefined;
   return pickOf.q;
+}
+
+/** For a long file: a few of its own rows that the rules would report differently. */
+export function smallQuestion(lessons: Lesson[], inputs: TeachInput[], schemas: InputSchemas, o: { now?: string; hint?: Hint; seed?: number } = {}): Question | undefined {
+  const text = lessons.slice(0, 40).map((l) => JSON.stringify(l.recipe.steps)).join("\n");
+  const main = [...inputs].sort((a, b) => b.table.rows.length - a.table.rows.length)[0];
+  const shared = (i: TeachInput) => i.table.columns.filter((c) => main.table.columns.includes(c) && text.includes(c));
+  let best: Question | undefined;
+  for (let k = 0; k < 5; k++) {
+    const size = [6, 8, 5, 10, 7][k];
+    const from = Math.floor((((o.seed ?? 1) * 7919 + k * 104729) % 9973) / 9973 * main.table.rows.length);
+    const step = Math.max(1, Math.floor(main.table.rows.length / (size * 3.7)));
+    // Spread over the file, taking rows that bring something new first.
+    const pool = [...new Set(Array.from({ length: size * 12 }, (_, i) => (from + i * step + ((i * i) % 7)) % main.table.rows.length))];
+    const few = main.table.columns.filter((c) => new Set(main.table.rows.slice(0, 400).map((r) => cellKey(r[c]))).size <= 12);
+    const seen = new Set<string>();
+    const fresh = (i: number) => few.filter((c) => !seen.has(c + "\u0001" + cellKey(main.table.rows[i][c]))).length;
+    const chosen: number[] = [];
+    while (chosen.length < size && pool.length) {
+      const at = pool.reduce((b, i, x) => (fresh(i) > fresh(pool[b]) ? x : b), 0);
+      const [i] = pool.splice(at, 1);
+      chosen.push(i);
+      for (const c of few) seen.add(c + "\u0001" + cellKey(main.table.rows[i][c]));
+    }
+    const rows = chosen.sort((a, b) => a - b).map((i) => main.table.rows[i]);
+    const mini = inputs.map((i) => {
+      if (i === main) return { ...i, table: { columns: i.table.columns, rows } };
+      const on = shared(i).filter((c) => rows.some((r) => i.table.rows.some((x) => cellKey(x[c]) === cellKey(r[c]))));
+      const near = i.table.rows.length <= 12 || !on.length ? i.table.rows.slice(0, 12) : i.table.rows.filter((x) => on.some((c) => rows.some((r) => cellKey(x[c]) === cellKey(r[c])))).slice(0, 24);
+      return { ...i, table: { columns: i.table.columns, rows: near } };
+    });
+    const q = nextQuestion(lessons, mini, schemas, { ...o, seed: (o.seed ?? 1) + k * 31 });
+    if (q && (!best || q.score! > best.score!)) best = { ...q, small: true };
+    if (best && best.score! > 0.9) break;
+  }
+  return best;
 }
 
 /** Rules that agree with every settled question. */
