@@ -4,6 +4,7 @@
  * keeps the expression that FORGE's own language would use for it.
  */
 import { SCALARS } from "../recipe/functions";
+import { clockMinutes } from "../recipe/time";
 import { dayText, toDay, toNumber, toText } from "../recipe/values";
 import { printName, quoteText } from "../recipe/expr";
 import { isRecord, type Json, type Table } from "../table";
@@ -244,6 +245,33 @@ export function clockFeatures(base: Feature[], now: string | undefined): Feature
   return [...dates.map((f) => feature(`days_until(${f.expr})`, f.days!.map((d) => (d === null ? null : d - today)), 2.3)), ...same, ...before];
 }
 
+/** A column of bare times, 09:30, in minutes after midnight. */
+export const clockOf = (f: Feature): (number | null)[] | undefined => {
+  const m = f.values.map(clockMinutes);
+  return m.some((x) => x !== null) && m.every((x, i) => x !== null || f.keys[i] === "") ? m : undefined;
+};
+
+/** Values that look along the rows: what changed since the one before, and the total so far. */
+export function alongRows(base: Feature[]): Feature[] {
+  const out: Feature[] = [];
+  for (const f of base) {
+    if (!f.column) continue;
+    const before = (vs: Json[]) => [null, ...vs.slice(0, -1)];
+    out.push(feature(`previous(${f.expr})`, before(f.values), 3.2));
+    if (f.days) out.push(feature(`days_between(previous(${f.expr}), ${f.expr})`, f.days.map((d, i) => (i && d !== null && f.days![i - 1] !== null ? d - f.days![i - 1]! : null)), 3.4));
+    if (!f.nums) continue;
+    const e = `num(${f.expr})`;
+    const v = f.nums;
+    const diff = v.map((x, i) => (i && x !== null && v[i - 1] !== null ? x - v[i - 1]! : null));
+    out.push(feature(`${e} - previous(${e})`, diff, 3.3));
+    out.push(feature(`coalesce(${e} - previous(${e}), 0)`, diff.map((x) => x ?? 0), 3.9));
+    out.push(feature(`round((${e} - previous(${e})) / previous(${e}) * 100, 1)`, diff.map((x, i) => (x === null || !v[i - 1] ? null : Math.round((x / v[i - 1]!) * 1000) / 10)), 4.2));
+    let total = 0;
+    out.push(feature(`running_total(${e})`, v.map((x) => (total += x ?? 0)), 3.2));
+  }
+  return out;
+}
+
 /** Values worked out from two columns, which a condition may depend on: how late, how much in all. */
 export function pairFeatures(base: Feature[]): Feature[] {
   const out: Feature[] = [];
@@ -257,6 +285,13 @@ export function pairFeatures(base: Feature[]): Feature[] {
       const [x, y] = [stamp(a), stamp(b)];
       if (x.every((v) => v !== null && !Number.isNaN(v)) && y.every((v) => v !== null && !Number.isNaN(v))) out.push(feature(`minutes_between(${a.expr}, ${b.expr})`, zip(x, y, (p, q) => q - p), 2.4));
       else out.push(feature(`days_between(${a.expr}, ${b.expr})`, zip(a.days!, b.days!, (p, q) => q - p), 2.4));
+    }
+  const clocks = base.filter((f) => f.column && !f.days && !f.nums).flatMap((f) => { const m = clockOf(f); return m ? [{ f, m }] : []; }).slice(0, 4);
+  for (const a of clocks)
+    for (const b of clocks) {
+      if (a === b) continue;
+      const gap = zip(a.m, b.m, (p, q) => q - p + (q < p ? 1440 : 0));
+      out.push(feature(`minutes_between(${a.f.expr}, ${b.f.expr})`, gap, 2.5), feature(`hours_between(${a.f.expr}, ${b.f.expr})`, gap.map((x) => (x === null ? null : x / 60)), 2.5));
     }
   for (let a = 0; a < nums.length; a++)
     for (let b = 0; b < nums.length; b++) {

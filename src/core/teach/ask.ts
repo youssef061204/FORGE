@@ -12,7 +12,7 @@ import type { Lesson, TeachInput } from "./learn";
 
 /** What the report would show for the file with one more row. */
 export type Option = { rows: Row[]; columns: string[]; key: string; weight: number };
-export type Question = { slot: string; row: Row; tables: Record<string, Table>; options: Option[] };
+export type Question = { slot: string; row: Row; /** the row this one stands in for; otherwise it is an extra row */ replaces?: number; tables: Record<string, Table>; options: Option[] };
 /** A settled question: these files must give this report. */
 export type Settled = { tables: Record<string, Table>; key?: string; not?: string[] };
 
@@ -37,7 +37,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}/;
 const shiftLike = (v: string, day: number) => dayText(day) + v.slice(10);
 
 /** Rows worth asking about: real rows with one to three cells changed. */
-function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: string | undefined, seed: number): { row: Row; changes: number }[] {
+function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: string | undefined, seed: number): { row: Row; changes: number; replaces?: number }[] {
   const { columns, rows } = input.table;
   if (!rows.length) return [];
   let a = seed >>> 0;
@@ -59,6 +59,9 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
   // A code that is looked up in another file keeps to codes that exist.
   const looked = new Set(lessons.flatMap((l) => l.recipe.steps.flatMap((s) => (s.op === "join" ? (Array.isArray(s.on) ? s.on : Object.entries(s.on).flat()) : []))));
   const fresher = new Set<string>();
+  // A price list has one line per product: a second line for the same one isn't a fair question, a changed line is.
+  const only = columns.filter((c) => looked.has(c) && rows.length > 1 && rows.every((r) => r[c] !== null && r[c] !== "") && new Set(rows.map((r) => cellKey(r[c]))).size === rows.length);
+  const repeats = /"dedupe"|count_distinct|group_rows|unseen/.test(text);
   const marked = new Set(columns.filter((c) => /status|state|type|kind|flag/i.test(c)));
   const pools = new Map<string, Json[]>();
   for (const c of columns) {
@@ -89,7 +92,7 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
     } else if (different.length > rows.length * 0.8 && rows.length > 3) {
       fresher.add(c);
       // Names and codes: one that isn't in the file yet, or a repeat.
-      pools.set(c, [typeof vs[0] === "string" && /^[A-Za-z]{1,3}-?\d+$/.test(vs[0]) ? vs[0].replace(/\d+/, String(90 + (rows.length % 10)).padEnd(/\d+/.exec(vs[0])![0].length, "0")) : `Example ${rows.length}`, pick(vs)]);
+      pools.set(c, [typeof vs[0] === "string" && /^[A-Za-z]{1,3}-?\d+$/.test(vs[0]) ? vs[0].replace(/\d+/, String(90 + (rows.length % 10)).padEnd(/\d+/.exec(vs[0])![0].length, "0")) : `Example ${rows.length}`, ...(repeats ? [pick(vs)] : [])]);
     } else pools.set(c, [...new Map(vs.map((v) => [cellKey(v), v])).values(), ...(typeof vs[0] === "string" && different.length > 3 && !marked.has(c) ? ["Example"] : []), ...(rows.some((r) => r[c] === "" || r[c] === null) ? [""] : [])]);
   }
   const fresh = (r: Row): Row => {
@@ -115,7 +118,7 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
     });
     pools.set("line", [...lines, ...mixed]);
   }
-  const out: { row: Row; changes: number }[] = rows.slice(0, 12).map((r) => ({ row: fresh(r), changes: 0 }));
+  const out: { row: Row; changes: number; replaces?: number }[] = rows.slice(0, 12).map((r) => ({ row: fresh(r), changes: 0 }));
   for (let k = 0; k < 260; k++) {
     const row = fresh(pick(rows));
     const n = 1 + Math.floor(next() * 3);
@@ -125,6 +128,11 @@ function candidates(input: TeachInput, lessons: Lesson[], hint: Hint, now: strin
     }
     out.push({ row, changes: n });
   }
+  if (only.length)
+    for (const c of out) {
+      const at = rows.findIndex((r) => only.some((k) => cellKey(r[k]) === cellKey(c.row[k])));
+      if (at >= 0) c.replaces = at;
+    }
   return out;
 }
 
@@ -144,7 +152,7 @@ export function nextQuestion(lessons: Lesson[], inputs: TeachInput[], schemas: I
       if (seen.has(id)) continue;
       seen.add(id);
       if (Date.now() - started > 1500) break;
-      const changed = { ...tables, [input.slot]: { columns: input.table.columns, rows: [...input.table.rows, c.row] } };
+      const changed = { ...tables, [input.slot]: { columns: input.table.columns, rows: c.replaces === undefined ? [...input.table.rows, c.row] : input.table.rows.map((r, i) => (i === c.replaces ? c.row : r)) } };
       const groups = new Map<string, Option>();
       let all = 0;
       for (const l of live) {
@@ -160,7 +168,7 @@ export function nextQuestion(lessons: Lesson[], inputs: TeachInput[], schemas: I
       const options = [...groups.values()].sort((a, b) => b.weight - a.weight);
       const entropy = options.reduce((s, g) => s - (g.weight / all) * Math.log2(g.weight / all), 0);
       const score = entropy - 0.03 * c.changes - 0.05 * Math.max(0, options.length - 2);
-      if (!pickOf || score > pickOf.score) pickOf = { score, q: { slot: input.slot, row: c.row, tables: changed, options: options.slice(0, 4).map((g) => ({ ...g, weight: g.weight / all })) } };
+      if (!pickOf || score > pickOf.score) pickOf = { score, q: { slot: input.slot, row: c.row, replaces: c.replaces, tables: changed, options: options.slice(0, 4).map((g) => ({ ...g, weight: g.weight / all })) } };
     }
   }
   if (!pickOf || pickOf.q.options[0].weight > (o.sure ?? 0.97)) return undefined;

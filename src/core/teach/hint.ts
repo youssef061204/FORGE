@@ -1,7 +1,7 @@
 /** What a person's own sentence about the report says, read by rule. */
 import type { Recipe } from "../recipe/schema";
 
-export type Hint = { text: string; numbers: Set<number>; words: Set<string>; strict?: boolean; digits?: number; values?: Set<string>; columns?: string[]; allColumns?: string[]; dates?: string[]; near?: Map<number, Set<string>>; /** numbers read from the report's own labels, such as "50+" */ labels?: Map<number, Set<string>>; order?: "up" | "down" | "some"; orderWords?: string; limits?: Map<number, Set<string>>; window?: "ahead" | "behind" | "past" };
+export type Hint = { text: string; numbers: Set<number>; words: Set<string>; strict?: boolean; digits?: number; values?: Set<string>; columns?: string[]; allColumns?: string[]; dates?: string[]; near?: Map<number, Set<string>>; /** numbers read from the report's own labels, such as "50+" */ labels?: Map<number, Set<string>>; /** values the sentence rules out: "not cancelled" */ not?: Set<string>; /** the sentence gives a second thing to sort by */ ties?: boolean; order?: "up" | "down" | "some"; orderWords?: string; limits?: Map<number, Set<string>>; window?: "ahead" | "behind" | "past" };
 export const NO_HINT: Hint = { text: "", numbers: new Set(), words: new Set() };
 
 const COUNT_WORDS: Record<string, number> = { once: 1, twice: 2, thrice: 3, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, dozen: 12, twenty: 20 };
@@ -40,6 +40,7 @@ export function hintFrom(text: string): Hint {
   ] as [string, string[]][]) for (const m of t.matchAll(new RegExp(re, "gi"))) mark(m[1], ops);
   return {
     text: t,
+    ties: /\bties?\b|\bthen by\b|\band then\b|\b(?:order|sort|sorted|ordered)\b[^.;]{0,30}\b(?:date|day|name|team|class)\b and\b/i.test(t),
     order,
     orderWords: said.toLowerCase(),
     limits,
@@ -96,7 +97,14 @@ export function readAgainst(hint: Hint, columns: { name: string; values: string[
       if (w.length > 2 || new RegExp(`(?<![\\w])${v.replace(/[^\w ]/g, ".")}(?![\\w])`).test(hint.text)) values.add(w);
     }
   }
-  return { ...hint, near, values, allColumns: [...new Set(columns.map((c) => c.name))], columns: columns.map((c) => c.name).filter((n) => spoken.includes(` ${plainWords(n).join(" ")} `)) };
+  // "aren't cancelled", "cancelled ones don't count", "everything except refunds".
+  const not = new Set<string>();
+  const low = hint.text.toLowerCase().replace(/[’]/g, "'");
+  for (const v of values) {
+    const w = v.split("=").at(-1)!.replace(/[^\w ]/g, ".");
+    if (new RegExp(`(?:\\b(?:not|except|excluding|without|ignor\\w*|other than|apart from|leave out|leaving out|skip\\w*|never|no)|n't)(?: (?:the|any|for|been|count|counting|include|including|yet|from|in|those|ones|that|are|were|marked|as|a))* \\(?${w}|${w}\\w*(?: \\w+){0,3} (?:don't|doesn't|do not|does not|aren't|isn't) (?:count|matter|included?)`).test(low)) not.add(v);
+  }
+  return { ...hint, not, near, values, allColumns: [...new Set(columns.map((c) => c.name))], columns: columns.map((c) => c.name).filter((n) => spoken.includes(` ${plainWords(n).join(" ")} `)) };
 }
 
 /** Limits written into the report's own labels: "50+", "30-49", "under 30". */
@@ -126,6 +134,8 @@ const IDEAS: [RegExp, RegExp, number][] = [
   [/\b(months?|monthly)\b/i, /month|-\d\d-01'/, 1.2],
   [/\b(highest|largest|biggest|greatest|longest|most|top|best|latest|newest|recent|last|maximum|lowest|smallest|earliest|cheapest|oldest|first|fewest|least|minimum|shortest)\b/i, /\bdesc\b|"sort"|max\(|min\(|dedupe|limit/, 1.5],
   [/\b(different|distinct|unique|duplicates?|repeated|once)\b/i, /dedupe|count_distinct|summarize/, 1.5],
+  [/\b(previous|before it|since the (one|last|reading)|change[sd]? (from|since)|day before|row before|month before|reading before)\b/i, /previous\(/, 1.5],
+  [/\b(running|cumulative|so far|balance after)\b/i, /running_total\(/, 2],
   [/\b(upper ?case|capitals?|upper)\b/i, /upper\(/, 2],
   [/\b(lower ?case|lower)\b/i, /lower\(/, 2],
   [/\b(spaces?|trim|clean|tidy)\b/i, /trim\(/, 1],
@@ -199,6 +209,7 @@ export function disagreement(recipe: Recipe, hint: Hint): number {
       if (spoken.some((w) => w.length > 3 && hint.allColumns?.some((c) => plainWords(c).includes(w))) && !name.some((w) => spoken.some((x) => x === w || x === `${w}s` || w === `${x}s`))) d += 1;
     }
   } else if (last?.op === "sort" && !/"limit"/.test(text) && hint.text && !/month|week|year|date|day/i.test(last.by[0])) d += 0.8;
+  if (hint.ties && !(last?.op === "sort" && last.by.length > 1)) d += 1.5;
   if (/\bago\b/i.test(hint.text) && /days_until\([^)]*\) [<>]=? [1-9]/.test(signs)) d += 1.5;
   if (hint.window === "ahead" && /days_until\([^)]*\) [<>]=? -\d/.test(signs)) d += 1.5;
   for (const [n, cols] of hint.near ?? [])

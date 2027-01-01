@@ -115,6 +115,11 @@ split split_part join concat` · `coalesce if is_null is_empty is_number` ·
 month_key format_date(d, 'DD/MM/YYYY') weekday days_between add_days today` · `matches(s, re) extract(s, re,
 group)`
 
+`previous(x)` is the value on the row before and `running_total(x)` adds up from
+the top; both follow the table's current order, so sort first, and both work only
+inside `derive`. `hours_between` and `minutes_between` also take bare times:
+`22:00` to `06:00` is eight hours.
+
 Common spellings are accepted as aliases (`lowercase`, `substr`, `iif`,
 `ifelse`, `avg`, `n_distinct`, `datediff`, …). `today()` reads the run's clock.
 

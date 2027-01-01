@@ -35,16 +35,21 @@ export function teach(task: Task, truth: Truth | undefined, o: { hint: boolean; 
   while (truth && s.question && s.asked < o.max) {
     const q = s.question;
     let option = -2;
+    let written: Table | undefined;
     try {
       const a = truth(Object.fromEntries(task.files.map((f, i) => [f.name.replace(/\.\w+$/, ""), typed(q.tables[s.inputs[i].slot])])), task.now).files[0];
       const r = { name: a.name, format: a.format, text: textOf(a) };
       const keys = [keyOfTable(readReport(r).table), keyOfTable(readReport(r).table, true), ...(a.format === "json" ? [keyOfTable(readReport(r, true).table)] : [])];
-      option = q.options.findIndex((x) => keys.includes(x.key));
+      // The exact order first: a list in A-Z order looks the same as one in no order.
+      option = q.options.findIndex((x) => x.key === keys[0]);
+      if (option < 0) option = q.options.findIndex((x) => keys.includes(x.key));
+      // None of the choices is right, so the person writes what the report should say.
+      if (option < 0) written = readReport(r).table;
     } catch {
       option = -2;
     }
     // A row the person could never have is skipped, not answered.
-    s = answer(s, option === -2 ? "skip" : option < 0 ? "none" : { option });
+    s = answer(s, option === -2 ? "skip" : option < 0 ? { table: written! } : { option });
   }
   const good = s.lessons.map((l) => {
     const text = runOn(l.recipe, task.probe.files, task.probe.now);

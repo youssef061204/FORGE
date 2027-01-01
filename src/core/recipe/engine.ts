@@ -296,6 +296,21 @@ function compileScalar(e: Expr, ctx: Ctx, source: string): { fn: RowFn; type: Va
           undefined,
           "ARITY",
         );
+      if (fn.alongRows) {
+        const windows = ctx.windows;
+        if (!windows || !ctx.numbered) throw exprDiag(ctx, source, e.s, `${e.fn}() is only known inside a derive step`, "derive it as a column first, then use that column", "ROW_NUMBER");
+        // Reads the table as it came into the step, in its current order.
+        const arg = compileScalar(e.args[0], { ...ctx, columns: windows.columns, windows: undefined, numbered: false }, source);
+        const slot = windows.list.length;
+        windows.list.push((rows) => {
+          const vs = rows.map(arg.fn);
+          if (found.name === "previous") return [null, ...vs.slice(0, -1)];
+          let total = 0;
+          return vs.map((v) => (total += toNumber(v) ?? 0));
+        });
+        const env = ctx.env;
+        return { fn: () => (windows.values[slot] as Json[])[env.row! - 1], type: found.name === "previous" ? arg.type : "number" };
+      }
       if (fn.patternArg !== undefined) {
         const pat = e.args[fn.patternArg];
         if (!pat || pat.k !== "lit" || typeof pat.v !== "string")

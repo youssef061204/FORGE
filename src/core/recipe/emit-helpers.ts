@@ -24,6 +24,7 @@ export const helpers = {
     const n = toNumber(v);
     return n === null ? null : -n;
   },
+  num: (v: Json) => toNumber(v),
   passes,
   equal,
   arith(op: string, a: Json, b: Json): Json {

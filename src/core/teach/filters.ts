@@ -1,7 +1,7 @@
 /** Finds the condition that keeps exactly the rows a person kept. */
 import { dayText } from "../recipe/values";
 import { quoteText } from "../recipe/expr";
-import { type Feature } from "./features";
+import { clockOf, type Feature } from "./features";
 import { NO_HINT, type Hint } from "./hint";
 
 
@@ -52,7 +52,8 @@ function niceBetween(low: number, high: number, hint: Hint): number {
 const digits = (x: number) => String(Math.abs(x)).replace(/0+$|\.|^0+/g, "").length;
 
 /** Order numbers and other running codes: a limit on one is never what a sentence meant. */
-const isCode = (f: Feature) => /(^|[_ ])(id|no|nr|number|code|ref)$/i.test(f.column ?? "") && new Set(f.keys).size === f.keys.length;
+export const isCode = (f: Feature) =>
+  !!f.column && new Set(f.keys).size === f.keys.length && f.keys.length > 2 && (/(^|[_ ])(id|no|nr|number|code|ref)$/i.test(f.column) || (!!f.nums && f.nums.every((x, i) => i === 0 || x === f.nums![i - 1]! + 1)));
 
 const DAY = /^\d{4}-\d{2}-\d{2}/;
 function niceDay(low: number, high: number): number {
@@ -65,6 +66,16 @@ function niceDay(low: number, high: number): number {
     if (s > score) [best, score] = [d, s];
   }
   return best;
+}
+
+/** "before noon", "after 5pm", "from 17:30": minutes after midnight. */
+export function clockTimes(text: string): Set<number> {
+  const out = new Set<number>();
+  if (/\b(noon|midday|morning|afternoon)\b/i.test(text)) out.add(720);
+  for (const m of text.matchAll(/\b(\d{1,2})(?::(\d\d))?\s?(am|pm)\b/gi)) out.add((Number(m[1]) % 12) * 60 + Number(m[2] ?? 0) + (/pm/i.test(m[3]) ? 720 : 0));
+  for (const m of text.matchAll(/\b(\d{1,2}):(\d\d)\b(?!\s?[ap]m)/gi)) out.add(Number(m[1]) * 60 + Number(m[2]));
+  if (/\bevening\b/i.test(text)) out.add(1080);
+  return out;
 }
 
 export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HINT): Atom[] {
@@ -122,6 +133,7 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
     const few = keyCount.size <= 40;
     const unique = keyCount.size > n * 0.9 && n > 5 ? 2.5 : 0;
     const word = (k: string) => (hint.words.has(k.toLowerCase()) || hint.values?.has(`${f.column}=${k.toLowerCase()}`) ? -1.2 : hint.text && Number.isNaN(Number(k.replace("#", ""))) ? 0.8 : 0);
+    const barred = (k: string) => !!hint.not?.has(k.toLowerCase());
     if (few && keyCount.size > 1)
       for (const [k, i] of first) {
         if (k === "") {
@@ -132,8 +144,8 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
         }
         const lit = literal(f, i);
         const odd = f.nums ? 1 : 0;
-        add(`${f.expr} == ${lit}`, (j) => f.keys[j] === k, 2 + c + unique + odd + word(k), f.expr, word(k) < 0);
-        add(`${f.expr} != ${lit}`, (j) => f.keys[j] !== k, 2.4 + c + unique + odd + word(k), f.expr);
+        add(`${f.expr} == ${lit}`, (j) => f.keys[j] === k, 2 + c + unique + odd + (barred(k) ? 0.8 : word(k)), f.expr, word(k) < 0 && !barred(k));
+        add(`${f.expr} != ${lit}`, (j) => f.keys[j] !== k, 2.4 + c + unique + odd + (barred(k) ? -1.4 : word(k)), f.expr, barred(k));
       }
     // "Pending or refunded": both were named, even if only one turned up this time.
     const named = [...first.keys()].filter((k) => k !== "" && !f.nums && f.column && hint.values?.has(k.toLowerCase()));
@@ -227,6 +239,25 @@ export function atomsFor(features: Feature[], target: Target, hint: Hint = NO_HI
         add(`${e} == max(${e})`, iso ? (j) => stamps[j] === hi : (j) => f.days![j] === Math.max(...filled), 3 + c, f.expr);
       }
     } else if (f.column && !f.nums) {
+      // Times of day, "before noon": zero-padded times compare as text.
+      const clock = clockOf(f);
+      if (clock && f.values.every((v) => v === null || v === "" || /^\d\d:/.test(String(v)))) {
+        const show = (x: number) => quoteText(`${String(Math.floor(x / 60)).padStart(2, "0")}:${String(Math.round(x % 60)).padStart(2, "0")}`);
+        const told = clockTimes(hint.text);
+        const marks = new Set(told);
+        const edge = (from: number, to: number) => {
+          for (const step of [60, 30, 15, 5, 1]) for (let t = Math.ceil((from + 0.01) / step) * step; t <= to; t += step) return void marks.add(t);
+        };
+        const present = [...new Set(clock.filter((x): x is number => x !== null))].sort((a, b) => a - b);
+        const [up, down] = [limit(clock, true), limit(clock, false)];
+        if (up !== undefined) edge(present.filter((x) => x < up).at(-1) ?? 0, up);
+        if (down !== undefined) edge(down, present.find((x) => x > down) ?? 1440);
+        for (const t of marks)
+          for (const op of ["<", ">=", "<=", ">"]) {
+            const g = (x: number) => (op === "<" ? x < t : op === ">=" ? x >= t : op === "<=" ? x <= t : x > t);
+            add(`${f.expr} ${op} ${show(t)}`, (j) => clock[j] !== null && g(clock[j]!), (told.has(t) ? 1.4 : 2.8) + (op.length === (op[0] === "<" ? 2 : 1) ? 0.3 : 0), f.expr, told.has(t));
+          }
+      }
       // Words every kept row has, or every dropped row has.
       const lower = f.values.map((v) => (typeof v === "string" ? v.toLowerCase() : ""));
       const shared = (rows: number[]) => {

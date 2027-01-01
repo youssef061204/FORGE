@@ -52,6 +52,8 @@ export type ScalarFn = {
   run?: (args: Json[], ctx: EvalContext) => Json;
   /** Text arguments that must be literal patterns (checked at build time). */
   patternArg?: number;
+  /** Reads other rows of the table, so it works only inside a derive step. */
+  alongRows?: boolean;
 };
 export type AggregateFn = {
   kind: "aggregate";
@@ -532,6 +534,8 @@ export const SCALARS: Record<string, ScalarFn> = {
     },
   },
   row_number: { kind: "scalar", min: 0, max: 0, type: "number", english: () => "the row's place in the current order, from 1", run: (_, ctx) => ctx.row ?? null },
+  previous: { kind: "scalar", min: 1, max: 1, type: (t) => t[0] ?? "any", alongRows: true, english: ([a]) => `${a} on the row before`, run: () => null },
+  running_total: { kind: "scalar", min: 1, max: 1, type: "number", alongRows: true, english: ([a]) => `the running total of ${a}`, run: () => null },
   today: { kind: "scalar", min: 0, max: 0, type: "text", english: () => "today's date", run: (_, ctx) => dayText(today(ctx)) },
   now: { kind: "scalar", min: 0, max: 0, type: "text", english: () => "the current time", run: (_, ctx) => nowText(ctx) },
   matches: {
@@ -592,6 +596,10 @@ export const ALIASES: Record<string, string> = {
   regex_match: "matches",
   regexp_extract: "extract",
   regex_extract: "extract",
+  lag: "previous",
+  cumulative_sum: "running_total",
+  cumsum: "running_total",
+  running_sum: "running_total",
   rownumber: "row_number",
   row_num: "row_number",
   datediff: "days_between",

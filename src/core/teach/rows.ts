@@ -113,6 +113,14 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
   const late = () => o.deadline !== undefined && Date.now() > o.deadline;
   const filterFeatures = (o.filterFeatures ?? features).slice(0, 160);
   let cheapest = Infinity;
+  // Different ways of matching the rows often end at the same rows, and so the same formulas.
+  const known = new Map<string, Formula[]>();
+  const formulas = (j: number, rows: number[]) => {
+    const id = `${j}|${rows.join()}`;
+    let f = known.get(id);
+    if (!f) known.set(id, (f = formulasFor(report.columns[j], report.values[j], features, rows, o.hint, report.keys[j][0]?.startsWith("#") ? 4 : 9, o.quick)));
+    return f;
+  };
   for (const a of align(report, features, n, o.hint, o.forced)) {
     if (late()) break;
     if (plans.length > 6 && a.cost > cheapest + 4) break;
@@ -163,13 +171,13 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
       let ok = true;
       for (let j = 0; j < report.columns.length && ok; j++) {
         const f = a.picks.get(j);
-        const options = f ? [{ expr: f.expr, cost: f.cost + nameBonus(report.columns[j], f.column), column: f.column }] : formulasFor(report.columns[j], report.values[j], features, rows, o.hint, 4, o.quick);
+        const options = f ? [{ expr: f.expr, cost: f.cost + nameBonus(report.columns[j], f.column), column: f.column }] : formulas(j, rows);
         ok = options.length > 0;
         columns.push({ name: report.columns[j], options });
       }
       if (!ok) continue;
       const grouped = t.firsts && rows.every((r, i) => i === 0 || t.firsts![r] > t.firsts![rows[i - 1]]);
-      const orders: ({ sort?: string[]; cost: number } | undefined)[] = t.sort ? [{ sort: t.sort, cost: 0 }] : orderOf(rows, features, report, kept, o.grouped === true, o.hint.order !== undefined);
+      const orders: ({ sort?: string[]; cost: number } | undefined)[] = t.sort ? [{ sort: t.sort, cost: 0 }] : orderOf(rows, features, report, kept, o.grouped === true, o.hint.order !== undefined, o.hint.ties);
       let order = orders[0];
       // Groups listed in the order they first appear.
       const byGroup = grouped && (!order || order.cost > 0.3);
@@ -181,16 +189,16 @@ export function explainRows(report: Report, features: Feature[], n: number, o: R
         plans.push({ where: t.where?.expr, best: byGroup ? { ...t.best!, byGroup: true } : t.best, distinct: t.distinct || undefined, limit: t.limit, sort: order?.sort, anyOrder: !order, columns: cols, cost });
       };
       const first = columns.map(() => 0);
-      for (order of orders.slice(0, tries.indexOf(t) < 12 ? (o.hint.order ? 9 : 5) : 1)) make(first);
+      for (order of orders.slice(0, tries.indexOf(t) < 12 ? (o.hint.ties ? 30 : o.hint.order ? 9 : 5) : 1)) make(first);
       order = orders[0];
-      columns.forEach((c, j) => c.options.slice(1, 3).forEach((_, k) => make(first.map((x, i) => (i === j ? k + 1 : x)))));
+      columns.forEach((c, j) => c.options.slice(1, report.keys[j][0]?.startsWith("#") ? 3 : 8).forEach((_, k) => make(first.map((x, i) => (i === j ? k + 1 : x)))));
     }
   }
   return plans.sort((a, b) => a.cost - b.cost).slice(0, o.keep ?? 90);
 }
 
 /** Sort keys that turn the kept rows, in their own order, into the report's order. */
-function orderOf(rows: number[], features: Feature[], report: Report, kept: number[], grouped: boolean, told: boolean): ({ sort?: string[]; cost: number } | undefined)[] {
+function orderOf(rows: number[], features: Feature[], report: Report, kept: number[], grouped: boolean, told: boolean, ties = false): ({ sort?: string[]; cost: number } | undefined)[] {
   const place = new Map(kept.map((r, i) => [r, i]));
   const seq = rows.map((r) => place.get(r)!);
   const natural = seq.every((x, i) => i === 0 || x > seq[i - 1]);
@@ -224,19 +232,26 @@ function orderOf(rows: number[], features: Feature[], report: Report, kept: numb
   }
   const steady = (i: number) => seq[i] > seq[i - 1];
   const ok1 = keys.filter((k) => k.cmp.every((c, i) => i === 0 || c < 0 || (c === 0 && steady(i))));
+  // "Ties in alphabetical order", "by date and time": a second key that settles nothing here may matter next month.
+  const second = (k: Key) =>
+    ties
+      ? keys.filter((b) => b.expr.replace(/ desc$/, "") !== k.expr.replace(/ desc$/, "") && b.cmp.some((c, i) => Math.abs(c) !== Math.abs(k.cmp[i])) && k.cmp.every((c, i) => i === 0 || c < 0 || b.cmp[i] <= 0)).slice(0, 8).map((b) => ({ sort: [k.expr, b.expr], cost: k.cost + 0.2 + b.cost * 0.3 }))
+      : [];
   const single = ok1.sort((x, y) => x.cost - y.cost).filter((k, i) => ok1.findIndex((o) => o.expr === k.expr) === i).slice(0, told ? 10 : 6);
   // A table already in date order needs no sort; a grouped table in A–Z order probably was sorted.
   if (natural) {
     const strict = single.filter((k) => k.cmp.filter((c, i) => i > 0 && c < 0).length >= Math.max(1, (rows.length - 1) * 0.5));
     const few = 2 / rows.length;
-    if (told) return [...strict.map((k) => ({ sort: [k.expr], cost: 0.3 + (k.cost - 1.1) * 0.5 })), { cost: 1 }];
+    if (told) return [...strict.map((k) => ({ sort: [k.expr], cost: 0.3 + (k.cost - 1.1) * 0.5 })), { cost: 1 }, ...strict.slice(0, 3).flatMap(second)];
     // Weeks and months are listed in order on purpose.
     const dated = grouped && strict.find((k) => /^\u0000\d+$/.test(k.expr) && report.keys[Number(k.expr.slice(1))].every((v) => /^\d{4}-\d{2}/.test(v)));
     if (dated) return [{ sort: [dated.expr], cost: 0.3 }, { cost: 0.6 }];
     const sorts = strict.map((k) => ({ sort: [k.expr], cost: (grouped && rows.length >= 4 ? 0.4 : 1.2 + few) + k.cost - 1.1 }));
     return grouped && rows.length >= 4 && sorts.length ? [...sorts, { cost: 0.9 }] : [{ cost: 0 }, ...sorts];
   }
-  if (single.length) return single.map((k) => ({ sort: [k.expr], cost: k.cost }));
+  // "Most first" may hold with ties that only a second key puts in order.
+  const tied = told && single.length ? keys.filter((k) => k.cmp.every((c) => c <= 0) && !single.some((s) => s.expr === k.expr)).slice(0, 4).flatMap((a) => keys.filter((b) => b.expr.replace(/ desc$/, "") !== a.expr.replace(/ desc$/, "") && a.cmp.every((c, i) => i === 0 || c < 0 || b.cmp[i] < 0 || (b.cmp[i] === 0 && steady(i)))).slice(0, 3).map((b) => ({ sort: [a.expr, b.expr], cost: a.cost + 0.2 + b.cost * 0.3 }))) : [];
+  if (single.length) return [...tied, ...single.slice(0, 3).flatMap(second), ...single.map((k) => ({ sort: [k.expr], cost: k.cost }))];
   const loose = keys.filter((k) => k.cmp.every((c) => c <= 0));
   for (const a of loose)
     for (const b of keys)

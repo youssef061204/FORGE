@@ -135,7 +135,17 @@ export function timeOfDay(value: Json, clock: Clock): string | null {
   return clockText(localWall(m, clock.zone)).slice(11, 16);
 }
 
+const HOUR_MINUTE = /^([01]?\d|2[0-4]):([0-5]\d)(?::([0-5]\d))?$/;
+/** Minutes after midnight for a bare time such as 9:30, or null. */
+export function clockMinutes(v: Json): number | null {
+  const m = typeof v === "string" ? HOUR_MINUTE.exec(v.trim()) : null;
+  return m ? Number(m[1]) * 60 + Number(m[2]) + Number(m[3] ?? 0) / 60 : null;
+}
+
+/** Between two bare times, an earlier end is on the next day: 22:00 to 06:00 is eight hours. */
 export function minutesBetween(a: Json, b: Json, clock: Clock): number | null {
+  const [from, to] = [clockMinutes(a), clockMinutes(b)];
+  if (from !== null && to !== null) return to - from + (to < from ? 1440 : 0);
   const x = parseMoment(a),
     y = parseMoment(b);
   return x && y ? (instant(y, clock.zone) - instant(x, clock.zone)) / MINUTE : null;
