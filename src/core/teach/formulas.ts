@@ -350,6 +350,9 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
             const v = e.v.map((x) => g(x, n));
             const held = [...v.keys()].filter((i) => Math.abs(v[i] - e.v[i]) > half);
             const met = held.filter((i) => Math.abs(yv[i] - v[i]) <= half);
+            // "With a minimum charge of 50", though nothing in this file was that small.
+            const told = fn === "greatest" ? /\b(minimum|never (?:less|under|below))\b/i : /\b(maximum|capped|cap|never (?:more|over|above))\b/i;
+            if (!held.length && n > 0 && told.test(hint.text)) { check({ expr: `${fn}(${e.simple ? `num(${e.expr})` : e.expr}, ${n})`, v, cost: e.cost + 0.5, simple: true }); continue; }
             if (!met.length || n < 0 || (n === 0 && fn === "least")) continue;
             const inner = e.simple ? `num(${e.expr})` : e.expr;
             if (met.length === held.length) check({ expr: `${fn}(${inner}, ${n})`, v, cost: e.cost + (asked && n ? 0.8 : 2), simple: true });
@@ -586,11 +589,14 @@ export function formulasFor(name: string, target: Json[], features: Feature[], r
         if (f.column && f.keys.includes("") && rows.every((r, i) => (f.keys[r] === "") === (texts[i] === word))) tests.push({ expr: `is_empty(${f.expr})`, cost: 1 });
         if (!f.nums || f.test || rows.some((r) => f.nums![r] === null)) continue;
         for (const t of new Set([0, ...hint.numbers]))
-          for (const [op, g] of [["<", (x: number) => x < t], ["<=", (x: number) => x <= t], [">", (x: number) => x > t], [">=", (x: number) => x >= t]] as const)
-            if (on.every((i) => g(f.nums![rows[i]]!)) && !off.some((i) => g(f.nums![rows[i]]!))) tests.push({ expr: `${f.column ? `num(${f.expr})` : f.expr} ${op} ${t}`, cost: f.cost * 0.5 + (op.length - 1) * 0.1 });
+          for (const [op, g] of [["==", (x: number) => x === t], ["<", (x: number) => x < t], ["<=", (x: number) => x <= t], [">", (x: number) => x > t], [">=", (x: number) => x >= t]] as const)
+            if (on.every((i) => g(f.nums![rows[i]]!)) && !off.some((i) => g(f.nums![rows[i]]!))) tests.push({ expr: `${f.column ? `num(${f.expr})` : f.expr} ${op} ${t}`, cost: f.cost * 0.5 + (op === "==" ? -0.3 : (op.length - 1) * 0.1) });
       }
       if (!tests.length) continue;
       const rest = formulasFor(name, off.map((i) => target[i]), features, off.map((i) => rows[i]), hint, 1).filter((f) => f.cost < 9 && !/^if\(/.test(f.expr))[0];
+      // Beside a word, 12.50 is written out in full: the column can't be dressed as figures afterwards.
+      const places = new Set(off.map((i) => /^-?\d+\.(\d+)$/.exec(texts[i])?.[1].length ?? 0));
+      if (rest && places.size === 1 && !places.has(0)) rest.expr = `fixed(${/^round\((.*), \d+\)$/.exec(rest.expr)?.[1] ?? rest.expr}, ${[...places][0]})`;
       if (rest) for (const t of tests.sort((a, b) => a.cost - b.cost).slice(0, 4)) push(`if(${t.expr}, ${quoteText(word)}, ${rest.expr})`, 1.6 + t.cost + rest.cost);
     }
   }

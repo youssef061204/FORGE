@@ -197,3 +197,21 @@ because everyone in its data had a phone number, so two people lost theirs.
 After each round of repairs every sample was recorded again on that version,
 four times in all, so the samples show FORGE on requests it was tuned on.
 The test sets, not the samples, measure how often it is right.
+
+**D31. Teach by example uses no model.** A chat model can already write a
+script from a description, and it will sound equally certain when the script is
+wrong. Showing a finished report is different: the report itself can be
+checked. So the rule is found by search, and it is only offered if the real
+engine gives the whole report back, cell for cell. This also means it costs
+nothing, runs in the browser and gives the same answer every time.
+
+**D32. A figure nobody mentioned is shown, not trusted.** On practice tasks,
+most of the confident mistakes leaned on a number that was in neither the files
+nor the sentence, such as `kwh < 12.25` standing in for "half the average". The
+cost of a rule didn't separate those from good ones. Such a rule is now marked
+"check" and the figure is named, even when it turns out to be right.
+
+**D33. Practice sets are for practice.** Teach was built against sixteen sets
+of made-up tasks. Each was run once before it was worked on, and those first
+runs are published together with the final test. The rates after tuning are not
+results and aren't quoted as such.

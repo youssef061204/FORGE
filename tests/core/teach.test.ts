@@ -11,6 +11,7 @@ import { checkNewFile } from "../../src/core/teach/guard";
 import { findMistake } from "../../src/core/teach/mistakes";
 import { speak } from "../../src/core/teach/say";
 import { answer, begin } from "../../src/core/teach/session";
+import { unused } from "../../src/core/teach/trust";
 import { lowerAndVerify } from "../../src/server/verify";
 import { TEACH_SAMPLES } from "../../src/showcase/teach-samples";
 
@@ -84,7 +85,9 @@ describe("teach by example", () => {
       }
       const l = learned(s)!;
       expect(makeReport(l.recipe, inputs(t.next), t.later).text).toBe(t.right);
-      expect(l.trust).toBe("sure");
+      // Nobody mentions the hourly rate, so FORGE names it and asks for a look.
+      expect(l.trust).toBe(t.id === "pay" ? "check" : "sure");
+      expect(l.inferred.map((x) => x.value)).toEqual(t.id === "pay" ? ["14.5"] : []);
       expect(l.steps.length).toBeGreaterThan(1);
     });
 
@@ -125,6 +128,41 @@ describe("teach by example", () => {
     expect(notes("date,item,qty,status\n2026-05-01,Chai,two,paid\n")).toMatch(/^stop: “qty” should be a number/);
     // The tool that travels must not carry the example's rows.
     expect(JSON.stringify(facts)).not.toContain("2026-03");
+  });
+});
+
+describe("how sure it is", () => {
+  const learn = (file: string, out: string, hint: string) => learned(begin(inputs([{ name: "data.csv", text: file }]), report(out), { hint, now }))!;
+  it("names a limit nobody mentioned", () => {
+    const rows = [["a", 31], ["b", 4], ["c", 18], ["d", 9], ["e", 26], ["f", 2], ["g", 22]] as const;
+    const l = learn(`id,kwh\n${rows.map((r) => r.join()).join("\n")}\n`, "id,kwh\na,31\nc,18\ne,26\ng,22\n", "The good days.");
+    expect(l.trust).toBe("check");
+    expect(l.inferred).toHaveLength(1);
+  });
+  it("trusts a limit that was said", () => {
+    const l = learn("id,kwh\na,31\nb,4\nc,18\nd,9\ne,26\nf,2\ng,22\n", "id,kwh\na,31\nc,18\ne,26\ng,22\n", "Days over 15.");
+    expect(l).toMatchObject({ trust: "sure", inferred: [], unused: [] });
+  });
+  it("says when a number in the sentence plays no part", () => {
+    const recipe: Recipe = { inputs: [{ slot: "data", format: "csv" }], steps: [{ op: "derive", set: { fee: "round(words * rate, 2)" } }], outputs: [{ kind: "file", name: "o.csv", format: "csv" }] };
+    expect(unused(recipe, "Words times rate, and never under 50.")).toEqual([50]);
+    expect(unused({ ...recipe, steps: [{ op: "derive", set: { fee: "greatest(words * rate, 50)" } }] }, "Words times rate, and never under 50.")).toEqual([]);
+  });
+});
+
+describe("figures worked out on the way", () => {
+  it("adds minutes to a bare time, past midnight too, in both engines", () => {
+    expect(both([{ op: "derive", set: { ends: "add_minutes(starts, mins * 1.25)" } }], "starts,mins\n09:00,150\n23:30,60\n")).toBe("starts,mins,ends\n09:00,150,12:07\n23:30,60,00:45\n");
+  });
+  it("learns when a supply runs out", () => {
+    const pills = (rows: string) => [{ name: "pills.csv", text: `who,tablets,per_day,issued\n${rows}` }];
+    const out = next(pills("Ana,28,1,2026-03-01\nBen,56,2,2026-03-10\nCy,84,1,2026-02-03\nDee,84,2,2026-03-20\nEli,28,2,2026-03-02\n"), "who,runs_out\nAna,2026-03-29\nBen,2026-04-07\nCy,2026-04-28\nDee,2026-05-01\nEli,2026-03-16\n", "When each one runs out.", pills("Fay,56,1,2026-04-01\nGus,28,2,2026-04-05\n"));
+    expect(out).toBe("who,runs_out\nFay,2026-05-27\nGus,2026-04-19\n");
+  });
+  it("adds up before it rounds", () => {
+    const shifts = (rows: string) => [{ name: "shifts.csv", text: `name,start,end\n${rows}` }];
+    const out = next(shifts("Ana,09:00,12:30\nBen,10:00,14:00\nAna,13:00,17:00\nBen,08:00,11:30\nCy,09:00,15:30\n"), "name,hours\nAna,7.5\nBen,7.5\nCy,6.5\n", "Hours worked by each person.", shifts("Ana,09:00,09:20\nAna,10:00,10:20\nAna,11:00,11:20\n"));
+    expect(out).toBe("name,hours\nAna,1\n");
   });
 });
 

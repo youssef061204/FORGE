@@ -64,7 +64,7 @@ const reportOf = (t: Table): Report => {
 export function learn(inputs: TeachInput[], report: TeachReport, options: LearnOptions = {}): TeachResult {
   const facts = report.format === "json" && JSON.stringify(readReport(report).shape) !== JSON.stringify(readReport(report, true).shape);
   const first = learnShape(inputs, report, facts ? { ...options, budgetMs: options.budgetMs ?? 4000 } : options, false);
-  if (report.format === "text" && !options.unsure && !(first.lessons[0]?.cost < 12)) return asParts(inputs, report, options, first);
+  if (report.format === "text" && !options.unsure && !(first.lessons[0]?.cost < 20)) return asParts(inputs, report, options, first);
   // {"rows": 7, "total": 664} is one row of facts; {"Oslo": 7, "Bergen": 4} is a list. Both are tried.
   if (!facts) return first;
   const second = learnShape(inputs, report, { ...options, budgetMs: options.budgetMs ?? 4000 }, true);
@@ -756,7 +756,9 @@ function groupViews(v: View, schemas: Record<string, ReturnType<typeof schemaOf>
 function rounded(steps: Step[], hint: Hint, money = false): Step[] {
   if (hint.digits === undefined) return steps;
   const fix = (e: string): string => /^round\((?:[^,]|, (?!\d+\)$))*\)$/.test(e) && hint.digits! > 0 ? `${e.slice(0, -1)}, ${hint.digits})` : ((/^mean\(|\/(?! 100\b)/.test(e) || (money && / [*+-] /.test(e))) && !/^(round|if|concat|upper|join)\(|^days_|^-?\w+ - \w+days/.test(e) && !/round\(/.test(e) ? `round(${e}, ${hint.digits})` : e);
-  return steps.map((s) => (s.op === "derive" || s.op === "summarize" ? { ...s, set: Object.fromEntries(Object.entries(s.set).map(([k, e]) => [k, fix(e)])) } : s));
+  // Three shifts of 20 minutes are an hour, not 0.99: what is added up later is rounded after that.
+  const later = (k: string, i: number) => steps.slice(i + 1).some((s) => s.op === "summarize" && Object.values(s.set).some((e) => new RegExp(`\\b(?:sum|mean)\\(.*(?<![\\w])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w])`).test(e)));
+  return steps.map((s, i) => (s.op === "derive" || s.op === "summarize" ? { ...s, set: Object.fromEntries(Object.entries(s.set).map(([k, e]) => [k, s.op === "derive" && later(k, i) ? e : fix(e)])) } : s));
 }
 
 /** Group facts nobody used are left out of the finished recipe. */

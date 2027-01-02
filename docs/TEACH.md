@@ -32,6 +32,19 @@ Everything runs in a browser worker. Your files are not uploaded.
 6. **Use.** Run the rule on the next file, or download it as one HTML file that
    works offline.
 
+## How sure it is
+
+A rule can fit every line of one report and still be wrong about the next. So
+FORGE marks each rule:
+
+- **Sure.** Plain, and everything in it comes from the files or your sentence.
+- **Check.** It relies on something nobody mentioned, and FORGE names it: "You
+  never mentioned 12.25. FORGE worked it out from your report." It also says
+  when your sentence gives a number the rule never uses, such as a minimum
+  charge no line happened to reach.
+- **Guess.** It fits, but it is far-fetched.
+- **No rule.** FORGE says it found none.
+
 ## What it catches
 
 - **A slip in the old report.** If one cell stops an otherwise simple rule from
@@ -47,14 +60,14 @@ Everything runs in a browser worker. Your files are not uploaded.
   can be wrong.
 - It doesn't correct judgement, such as free-text notes or figures typed in by
   hand.
-- It says "not sure" when the only rule it finds is a far-fetched one. Read the
-  rule before relying on it.
+- "Sure" is not a promise. Read the rule before relying on it.
 
 ## Where it lives
 
 `src/core/teach/`: `learn.ts` (the search), `rows.ts` (which rows, in what
 order), `filters.ts` (conditions), `formulas.ts` (columns), `features.ts` (ways
 of reading a column), `hint.ts` (the sentence), `ask.ts` and `session.ts`
-(questions), `mistakes.ts` (slips), `guard.ts` (changed files).
+(questions), `mistakes.ts` (slips), `guard.ts` (changed files), `trust.ts`
+(how sure).
 
 How often it is right: [evaluation](EVALUATION.md#teach-by-example).

@@ -40,6 +40,25 @@ $env:OLLAMA_HOST = "127.0.0.1:11435"; $env:OLLAMA_NO_CLOUD = "1"; ollama serve
 Connect an assistant: `claude mcp add --transport http forge http://127.0.0.1:3110/api/mcp`
 (other clients on the Assistants page).
 
+## Teach by example
+
+Have a report you make by hand every month? Give FORGE last month's files and
+the report you made from them. It works out the rule by itself and makes the
+next one. [Try it in your browser](https://forge-showcase-pi.vercel.app/teach).
+
+- **No AI model.** The rule is found by search, and it is only offered if it
+  gives your whole report back, cell for cell.
+- **It asks instead of assuming.** When two rules both fit, FORGE shows a row on
+  which they'd differ and asks what your report should say.
+- **It says what it isn't sure of.** If the rule needs a figure you never
+  mentioned, FORGE names that figure and asks you to check it.
+- **It finds slips.** If one cell stops a simple rule from fitting, FORGE points
+  to the cell.
+- **Your files stay with you.** Everything runs in the browser, and the finished
+  tool downloads as one HTML file that works offline.
+
+[How it works and what it can't do](docs/TEACH.md).
+
 ## How it works
 
 | | |
