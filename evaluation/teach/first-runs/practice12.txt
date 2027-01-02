@@ -1,0 +1,51 @@
+rolesDay    right 3/3  in list 3  questions 0.0  7644ms
+paidHours   right 3/3  in list 3  questions 0.3  14668ms
+earlyStarts right 3/3  in list 3  questions 3.0  20477ms
+cleanKg     right 3/3  in list 3  questions 2.3  14769ms
+streamStreet right 3/3  in list 3  questions 0.3  1497ms
+rejectRate  right 3/3  in list 3  questions 3.3  14194ms
+flashes     right 3/3  in list 3  questions 4.0  19533ms
+hardest     right 3/3  in list 3  questions 1.3  8486ms
+shiftPay    right 0/3  in list 0  questions 0.0  28063ms
+    shiftPay-0 asked 0: undefined
+routeStats  right 3/3  in list 3  questions 0.7  7727ms
+weekTonnes  right 2/3  in list 3  questions 2.7  24985ms
+    weekTonnes-2 asked 2: [{"op":"derive","set":{"week":"week_start(collected)"},"from":"rounds"},{"op":"summarize","by":["week"],"set":{"sum_kg":"sum(num(kg))","min_collected":"min(collected)"}},{"op":"derive","set":{"tonnes":"round((sum_kg - days_between(week, min
+lateJobs    right 3/3  in list 3  questions 1.3  13090ms
+stateCount  right 3/3  in list 3  questions 1.3  1181ms
+printCost   right 3/3  in list 3  questions 1.0  8613ms
+checkDue    right 3/3  in list 3  questions 4.7  11206ms
+emptyFlats  right 3/3  in list 3  questions 2.0  5710ms
+leaseSoon   right 3/3  in list 3  questions 1.7  5976ms
+oldQueens   right 3/3  in list 3  questions 2.3  12956ms
+climbScore  right 3/3  in list 3  questions 1.7  11792ms
+clientSides right 0/3  in list 0  questions 0.0  19001ms
+    clientSides-0 asked 0: undefined
+arrears     right 3/3  in list 3  questions 2.3  23131ms
+lastSeen    right 3/3  in list 3  questions 2.0  17485ms
+favourites  right 3/3  in list 3  questions 2.0  6762ms
+bedsRent    right 3/3  in list 3  questions 1.3  7847ms
+honeyChange right 3/3  in list 3  questions 4.3  26499ms
+volume      right 0/3  in list 0  questions 0.0  9674ms
+    volume-0 asked 0: undefined
+onTime      right 2/3  in list 2  questions 1.3  18231ms
+    onTime-1 asked 1: [{"op":"filter","where":"not is_empty(arrived)","from":"freight"},{"op":"summarize","by":["to"],"set":{"arrived":"count()","on_time":"max(days_between(arrived, promised))","percent":"round(mean(if(promised >= arrived, 100, 0)), 0)"}},{"op":
+honeyTotals right 3/3  in list 3  questions 0.7  11657ms
+starWords   right 3/3  in list 3  questions 2.0  2510ms
+lateCrates  right 3/3  in list 3  questions 3.7  12349ms
+filmStars   right 3/3  in list 3  questions 4.0  26911ms
+lanes       right 0/3  in list 0  questions 0.0  32336ms
+    lanes-0 asked 0: undefined
+callHours   right 3/3  in list 3  questions 1.0  6204ms
+agentCalls  right 3/3  in list 3  questions 2.3  24012ms
+buyerSpend  right 3/3  in list 3  questions 1.3  26150ms
+transit     right 3/3  in list 3  questions 2.0  17415ms
+callLength  right 2/3  in list 2  questions 5.0  19170ms
+    callLength-0 asked 5: [{"op":"derive","set":{"length":"if(num(seconds) > 500, 'long', if(num(seconds) >= 150, 'medium', 'short'))"},"from":"calls"}]
+longCalls   right 3/3  in list 3  questions 4.7  27041ms
+orderLines  right 3/3  in list 3  questions 2.0  18877ms
+stockAfter  right 3/3  in list 3  questions 3.3  37691ms
+tooLate     right 2/3  in list 3  questions 1.0  11879ms
+    tooLate-1 asked 1: [{"op":"join","from":"orders","with":"seeds","on":{"seed":"code"},"kind":"left","as":"joined_1"},{"op":"filter","where":"seed != 'SP'"}]
+popularSeed right 3/3  in list 3  questions 3.0  31420ms
+right 110/126 (87.3%), questions per task 1.98

@@ -212,6 +212,6 @@ cost of a rule didn't separate those from good ones. Such a rule is now marked
 "check" and the figure is named, even when it turns out to be right.
 
 **D33. Practice sets are for practice.** Teach was built against sixteen sets
-of made-up tasks. Each was run once before it was worked on, and those first
-runs are published together with the final test. The rates after tuning are not
+of made-up tasks. Each was run once before it was worked on, and the last six
+first runs are published in the evaluation. The rates after tuning are not
 results and aren't quoted as such.

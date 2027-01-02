@@ -1,0 +1,51 @@
+perKilo     right 3/3  in list 3  questions 0.0  1206ms
+noReply     right 3/3  in list 3  questions 2.0  11127ms
+zoneTable   right 3/3  in list 3  questions 2.3  5592ms
+parts       right 3/3  in list 3  questions 1.3  1876ms
+acceptRate  right 2/3  in list 2  questions 2.3  21214ms
+    acceptRate-2 asked 3: [{"op":"summarize","by":["customer"],"set":{"sent":"count()"},"from":"quotes"},{"op":"derive","set":{"accepted":"round(sent / 3)","rate":"round(((round(sent / 3)) / sent) * 100)"}},{"op":"sort","by":["customer"]}]
+stillOut    right 3/3  in list 3  questions 1.0  17186ms
+subsOwed    right 3/3  in list 3  questions 4.7  20506ms
+attendance  right 3/3  in list 3  questions 5.0  27355ms
+longest     right 3/3  in list 3  questions 1.3  4067ms
+depositsBack right 3/3  in list 3  questions 1.3  11972ms
+shelves     right 3/3  in list 3  questions 1.7  10833ms
+hireBill    right 3/3  in list 3  questions 2.3  25084ms
+machineUse  right 3/3  in list 3  questions 2.3  20965ms
+stockItems  right 2/3  in list 2  questions 1.0  12647ms
+    stockItems-0 asked 0: [{"op":"summarize","by":["item"],"set":{"units":"sum(num(units))"},"from":"food"},{"op":"sort","by":["item"]}]
+paperStats  right 3/3  in list 3  questions 3.3  13106ms
+donorShare  right 3/3  in list 3  questions 1.7  9082ms
+goingOff    right 3/3  in list 3  questions 4.7  17699ms
+passFail    right 3/3  in list 3  questions 2.3  1209ms
+topPaper    right 2/3  in list 2  questions 3.0  6708ms
+    topPaper-2 asked 4: [{"op":"derive","set":{"original_order":"row_number()"},"as":"numbered","from":"exams"},{"op":"summarize","by":["paper"],"set":{"group_order":"min(original_order)"},"as":"group_places"},{"op":"join","from":"numbered","with":"group_places","
+soldPct     right 3/3  in list 3  questions 0.0  157ms
+dayCountry  right 3/3  in list 3  questions 0.0  8719ms
+perCow      right 3/3  in list 3  questions 1.7  413ms
+fromTo      right 3/3  in list 3  questions 1.0  7030ms
+gradeBands  right 0/3  in list 0  questions 0.0  19341ms
+    gradeBands-0 asked 0: undefined
+itemProfit  right 3/3  in list 3  questions 2.3  13950ms
+margin      right 3/3  in list 3  questions 0.7  5985ms
+slowPages   right 3/3  in list 3  questions 4.3  18616ms
+popularFrom right 3/3  in list 3  questions 2.7  13757ms
+milkFacts   right 0/3  in list 0  questions 1.0  2697ms
+    milkFacts-0 asked 1: [{"op":"summarize","by":[],"set":{"litres":"sum(num(litres))","mean_fat":"round(mean(num(fat)), 2)"},"from":"milk"},{"op":"derive","set":{"litres":"num(litres)","fat":"round(mean_fat, 2)","best_day":"concat('2', round(num(mean_fat) / 1000),
+errorsPage  right 3/3  in list 3  questions 4.3  27696ms
+productProfit right 3/3  in list 3  questions 1.7  21198ms
+blogHits    right 3/3  in list 3  questions 1.7  10420ms
+families    right 3/3  in list 3  questions 4.3  23573ms
+aboveMean   right 3/3  in list 3  questions 1.7  3230ms
+paidTotals  right 3/3  in list 3  questions 1.0  12612ms
+groupUnits  right 3/3  in list 3  questions 2.0  14367ms
+tripPrice   right 0/3  in list 0  questions 0.0  32246ms
+    tripPrice-0 asked 0: undefined
+statusLines right 2/3  in list 2  questions 2.7  32852ms
+    statusLines-0 asked 5: [{"op":"filter","where":"is_empty(back)","from":"hire"},{"op":"derive","set":{"line":"concat(hire, ' digger with ', customer, ' since ', out)"}}]
+townMoney   right 3/3  in list 3  questions 1.7  12451ms
+sellerTotals right 3/3  in list 3  questions 1.7  19572ms
+neverSold   right 3/3  in list 3  questions 1.3  9111ms
+lastPaid    right 0/3  in list 0  questions 1.0  14945ms
+    lastPaid-0 asked 1: [{"op":"join","from":"people","with":"payments","on":{"id":"member"},"kind":"left","as":"joined_1"},{"op":"filter","where":"paid_on not in ['2026-06-03', '2026-05-02', '2026-05-03', '2026-07-05', '2026-04-27', '2026-06-07']"},{"op":"derive"
+right 110/126 (87.3%), questions per task 1.96

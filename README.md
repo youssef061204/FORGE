@@ -57,6 +57,11 @@ next one. [Try it in your browser](https://forge-showcase-pi.vercel.app/teach).
 - **Your files stay with you.** Everything runs in the browser, and the finished
   tool downloads as one HTML file that works offline.
 
+On kinds of report it was trying for the first time, it got 599 of 738 second
+files completely right (81%), with up to five questions each. The tasks are made
+up, and FORGE was improved between sets
+([details](docs/EVALUATION.md#teach-by-example)).
+
 [How it works and what it can't do](docs/TEACH.md).
 
 ## How it works

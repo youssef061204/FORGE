@@ -241,3 +241,38 @@ not an estimate: the failures had been read. It solved 155 of 200:
 42 requests that failed now pass, 3 of them (r01, r04, r05) because the runner no
 longer crashes, and 8 that passed now fail (x14, x50, f07, m05, m14, m30, k10, k11).
 Still, 33 results passed every check and were wrong.
+
+## Teach by example
+
+Each task gives FORGE last month's file, the finished report and one sentence.
+It may ask up to five small questions, which a script answers from the true
+rule. The learned rule then runs on a second file it hasn't seen, and the whole
+report has to be right.
+
+First tries, before FORGE was worked on with that set:
+
+| Set | Right | |
+| --- | --- | --- |
+| practice11 | 110 of 126 | 87.3% |
+| practice12 | 110 of 126 | 87.3% |
+| practice13 | 94 of 120 | 78.3% |
+| practice14 | 103 of 117 | 88.0% |
+| practice15 | 99 of 120 | 82.5% |
+| practice16 | 83 of 129 | 64.3% |
+| **All six** | **599 of 738** | **81.2%** |
+
+Output: `evaluation/teach/first-runs/`. Command, for one set:
+
+```sh
+npx tsx evaluation/teach/asked.ts --set=practice16 --per=3
+```
+
+What these numbers don't show:
+
+- The goal was 95%, and it was not met on tasks FORGE hadn't seen.
+- FORGE changed between sets, so the table is a history of first tries, not one
+  test of today's version. Today's version scores far higher on these sets
+  because it was improved with them. That isn't a result.
+- No separate final test has been run.
+- Each kind of report appears three times with different data, so the tasks
+  aren't independent. The files are made up, by the same author as the code.
